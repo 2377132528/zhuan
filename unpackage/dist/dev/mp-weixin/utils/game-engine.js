@@ -198,10 +198,10 @@ function getLevelConfig(mode, level) {
         mode: "daily",
         level: 1,
         title: "每日搬砖 · 第 1 关",
-        subtitle: "全铺满开局！点击或滑动相邻相同砖块开消~",
-        rows: 6,
-        cols: 6,
-        typeCount: 6,
+        subtitle: "10×14 满盘开局！滑动或双击相邻同款秒消，双击任意砖高亮同类",
+        rows: 14,
+        cols: 10,
+        typeCount: 16,
         emptyCount: 0
       });
     }
@@ -209,71 +209,24 @@ function getLevelConfig(mode, level) {
       mode: "daily",
       level: 2,
       title: "每日搬砖 · 第 2 关",
-      subtitle: "高能满盘挑战！卡关记得夸夸对象领免费道具",
-      rows: 10,
-      cols: 8,
-      typeCount: 16,
+      subtitle: "10×14 满盘 24 种砖块终极挑战！双击任意砖可震动找同款",
+      rows: 14,
+      cols: 10,
+      typeCount: 24,
       emptyCount: 0
     });
   }
-  if (level == 1) {
-    return new LevelConfig({
-      mode: "free",
-      level: 1,
-      title: "第 1 关 · 盖第 1 层楼",
-      subtitle: "全铺满开局！点击或滑动相邻相同砖块即可消除",
-      rows: 6,
-      cols: 6,
-      typeCount: 6,
-      emptyCount: 0
-    });
-  } else if (level == 2) {
-    return new LevelConfig({
-      mode: "free",
-      level: 2,
-      title: "第 2 关 · 盖第 2 层楼",
-      subtitle: "消出空位后，整排推砖对齐即可触发连消！",
-      rows: 8,
-      cols: 6,
-      typeCount: 8,
-      emptyCount: 0
-    });
-  } else if (level == 3) {
-    return new LevelConfig({
-      mode: "free",
-      level: 3,
-      title: "第 3 关 · 盖第 3 层楼",
-      subtitle: "棋盘扩大啦，通关升级更大户型房产证！",
-      rows: 8,
-      cols: 8,
-      typeCount: 10,
-      emptyCount: 0
-    });
-  } else if (level == 4) {
-    return new LevelConfig({
-      mode: "free",
-      level: 4,
-      title: "第 4 关 · 盖第 4 层楼",
-      subtitle: "连消打击感拉满，向一线城市豪宅进发！",
-      rows: 10,
-      cols: 8,
-      typeCount: 12,
-      emptyCount: 0
-    });
-  } else {
-    const typeCount = Math.min(16, 12 + Math.floor((level - 3) / 2));
-    const rows = level >= 8 ? 11 : 10;
-    return new LevelConfig({
-      mode: "free",
-      level,
-      title: `第 ${level} 关 · 盖第 ${level} 层楼`,
-      subtitle: "高难豪宅挑战！卡关记得夸夸对象领免费道具",
-      rows,
-      cols: 8,
-      typeCount,
-      emptyCount: 0
-    });
-  }
+  const typeCount = Math.min(24, 14 + level * 2);
+  return new LevelConfig({
+    mode: "free",
+    level,
+    title: `第 ${level} 关 · 盖第 ${level} 层楼`,
+    subtitle: "双击任意砖震动找同款 · 相邻同款支持滑动或双击秒消！",
+    rows: 14,
+    cols: 10,
+    typeCount,
+    emptyCount: 0
+  });
 }
 function cloneGrid(grid) {
   const res = [];
@@ -555,6 +508,29 @@ function shuffleNumbers(arr, rng) {
     arr[j] = tmp;
   }
 }
+function findAdjacentIdenticalNeighbor(grid, r, c) {
+  const rows = grid.length;
+  if (rows == 0)
+    return null;
+  const cols = grid[0].length;
+  const target = grid[r][c];
+  if (target <= 0)
+    return null;
+  const dirs = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ];
+  for (let d = 0; d < dirs.length; d++) {
+    const nr = r + dirs[d][0];
+    const nc = c + dirs[d][1];
+    if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] == target) {
+      return { row: nr, col: nc };
+    }
+  }
+  return null;
+}
 function findDirectMatchInDirection(grid, r, c, dr, dc) {
   const rows = grid.length;
   if (rows == 0)
@@ -603,7 +579,7 @@ function generateBoard(config, seed) {
   }
   const tileCount = totalCells - emptyCount;
   const pairCount = Math.floor(tileCount / 2);
-  const minAdjPairs = config.rows <= 6 ? 3 : 5;
+  const minAdjPairs = config.rows >= 12 ? 8 : 4;
   for (let attempt = 0; attempt < 30; attempt++) {
     const rng = new SeededRandom(seed + attempt * 97);
     const pool_1 = [];
@@ -720,6 +696,7 @@ exports.canDirectMatch = canDirectMatch;
 exports.cloneGrid = cloneGrid;
 exports.computePushVisualOffsets = computePushVisualOffsets;
 exports.countRemainingTiles = countRemainingTiles;
+exports.findAdjacentIdenticalNeighbor = findAdjacentIdenticalNeighbor;
 exports.findAnyPair = findAnyPair;
 exports.findAvailableMove = findAvailableMove;
 exports.findDirectMatchInDirection = findDirectMatchInDirection;

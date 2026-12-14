@@ -111,10 +111,10 @@ export function getLevelConfig(mode : string, level : number) : LevelConfig {
         mode: 'daily',
         level: 1,
         title: '每日搬砖 · 第 1 关',
-        subtitle: '全铺满开局！点击或滑动相邻相同砖块开消~',
-        rows: 6,
-        cols: 6,
-        typeCount: 6,
+        subtitle: '10×14 满盘开局！滑动或双击相邻同款秒消，双击任意砖高亮同类',
+        rows: 14,
+        cols: 10,
+        typeCount: 16,
         emptyCount: 0
       }
     }
@@ -122,72 +122,25 @@ export function getLevelConfig(mode : string, level : number) : LevelConfig {
       mode: 'daily',
       level: 2,
       title: '每日搬砖 · 第 2 关',
-      subtitle: '高能满盘挑战！卡关记得夸夸对象领免费道具',
-      rows: 10,
-      cols: 8,
-      typeCount: 16,
+      subtitle: '10×14 满盘 24 种砖块终极挑战！双击任意砖可震动找同款',
+      rows: 14,
+      cols: 10,
+      typeCount: 24,
       emptyCount: 0
     }
   }
 
-  // 无限盖楼模式（全铺满开局，从紧邻相同格子开始消除）
-  if (level == 1) {
-    return {
-      mode: 'free',
-      level: 1,
-      title: '第 1 关 · 盖第 1 层楼',
-      subtitle: '全铺满开局！点击或滑动相邻相同砖块即可消除',
-      rows: 6,
-      cols: 6,
-      typeCount: 6,
-      emptyCount: 0
-    }
-  } else if (level == 2) {
-    return {
-      mode: 'free',
-      level: 2,
-      title: '第 2 关 · 盖第 2 层楼',
-      subtitle: '消出空位后，整排推砖对齐即可触发连消！',
-      rows: 8,
-      cols: 6,
-      typeCount: 8,
-      emptyCount: 0
-    }
-  } else if (level == 3) {
-    return {
-      mode: 'free',
-      level: 3,
-      title: '第 3 关 · 盖第 3 层楼',
-      subtitle: '棋盘扩大啦，通关升级更大户型房产证！',
-      rows: 8,
-      cols: 8,
-      typeCount: 10,
-      emptyCount: 0
-    }
-  } else if (level == 4) {
-    return {
-      mode: 'free',
-      level: 4,
-      title: '第 4 关 · 盖第 4 层楼',
-      subtitle: '连消打击感拉满，向一线城市豪宅进发！',
-      rows: 10,
-      cols: 8,
-      typeCount: 12,
-      emptyCount: 0
-    }
-  } else {
-    const typeCount = Math.min(16, 12 + Math.floor((level - 3) / 2))
-    const rows = level >= 8 ? 11 : 10
-    return {
-      mode: 'free',
-      level: level,
-      title: `第 ${level} 关 · 盖第 ${level} 层楼`,
-      subtitle: '高难豪宅挑战！卡关记得夸夸对象领免费道具',
-      rows: rows,
-      cols: 8,
-      typeCount: typeCount,
-      emptyCount: 0
-    }
+  // 无限盖楼模式（全 10x14 满盘布局，砖块种数随关卡递升至 24 种）
+  const typeCount = Math.min(24, 14 + level * 2)
+  return {
+    mode: 'free',
+    level: level,
+    title: `第 ${level} 关 · 盖第 ${level} 层楼`,
+    subtitle: '双击任意砖震动找同款 · 相邻同款支持滑动或双击秒消！',
+    rows: 14,
+    cols: 10,
+    typeCount: typeCount,
+    emptyCount: 0
   }
 }
 
@@ -536,6 +489,32 @@ function shuffleNumbers(arr : number[], rng : SeededRandom) : void {
 }
 
 /**
+ * 查找指定位置上下左右 4 个紧邻格中是否存在同图案砖块（供双击直接消除使用）
+ */
+export function findAdjacentIdenticalNeighbor(grid : number[][], r : number, c : number) : Pos | null {
+  const rows = grid.length
+  if (rows == 0) return null
+  const cols = grid[0].length
+  const target = grid[r][c]
+  if (target <= 0) return null
+
+  const dirs : number[][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ]
+  for (let d = 0; d < dirs.length; d++) {
+    const nr = r + dirs[d][0]
+    const nc = c + dirs[d][1]
+    if (nr >= 0 && nr < rows && nc >= 0 && nc < cols && grid[nr][nc] == target) {
+      return { row: nr, col: nc }
+    }
+  }
+  return null
+}
+
+/**
  * 沿指定方向查找第一个遇到的砖块是否与当前砖块图案相同（用于紧贴/无遮挡滑动直接消除）
  */
 export function findDirectMatchInDirection(grid : number[][], r : number, c : number, dr : number, dc : number) : Pos | null {
@@ -590,7 +569,7 @@ export function generateBoard(config : LevelConfig, seed : number) : number[][] 
   }
   const tileCount = totalCells - emptyCount
   const pairCount = Math.floor(tileCount / 2)
-  const minAdjPairs = config.rows <= 6 ? 3 : 5
+  const minAdjPairs = config.rows >= 12 ? 8 : 4
 
   // 尝试最多 30 次，确保全铺满棋盘开局至少有多个紧邻可消对
   for (let attempt = 0; attempt < 30; attempt++) {

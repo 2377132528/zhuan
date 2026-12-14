@@ -689,3 +689,609 @@
   font-weight: bold;
   color: #1A1A1A;
 }
+
+/* ⭐ 图2 & 图3 三标签收藏弹窗 */
+.col-modal-shell {
+  width: 100%;
+  align-items: center;
+}
+.col-tabs-row {
+  flex-direction: row;
+  justify-content: center;
+  width: 92%;
+  margin-bottom: -3px;
+  z-index: 5;
+}
+.col-tab {
+  flex: 1;
+  background-color: #E2E8F0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin-left: 4px;
+  margin-right: 4px;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  border-width: 3px;
+  border-bottom-width: 0px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+}
+.col-tab-active {
+  background-color: #FFFFFF;
+  padding-top: 10px;
+}
+.col-tab-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.col-body-card {
+  width: 100%;
+  position: relative;
+  background-color: #FFFFFF;
+  border-radius: 18px;
+  padding: 14px;
+  padding-top: 32px;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.col-close-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+.col-panel {
+  width: 100%;
+  align-items: center;
+}
+.prop-summary-box {
+  width: 100%;
+  background-color: #FEF9C3;
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 10px;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+}
+.prop-sum-big {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 4px;
+}
+.prop-sum-sub {
+  font-size: 11px;
+  color: #854D0E;
+}
+.col-deed-preview {
+  width: 100%;
+  background-color: #B91C1C;
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.col-deed-head {
+  font-size: 13px;
+  font-weight: bold;
+  color: #FDE68A;
+  margin-bottom: 4px;
+}
+.col-deed-addr {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+  margin-bottom: 4px;
+}
+.col-deed-meta {
+  font-size: 12px;
+  color: #FED7AA;
+}
+.brick-slot-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 10px;
+  margin-bottom: 8px;
+}
+.slot-card-wrap {
+  width: 23%;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.slot-tile-box {
+  width: 56px;
+  height: 52px;
+  border-radius: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+.slot-tile-emoji {
+  font-size: 26px;
+}
+.slot-replace-btn {
+  background-color: #FFFFFF;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.slot-replace-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.custom-check-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background-color: #FFFFFF;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+}
+.check-box-on {
+  background-color: #22C55E;
+}
+.check-mark {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.custom-check-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.pager-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+.pager-arrow {
+  width: 34px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+}
+.pager-arrow-text {
+  font-size: 18px;
+  color: #1A1A1A;
+}
+.pager-box {
+  background-color: #E2E8F0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 22px;
+  padding-right: 22px;
+  border-radius: 8px;
+  margin-left: 10px;
+  margin-right: 10px;
+}
+.pager-num {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.collected-pill {
+  background-color: #1A1A1A;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+.collected-pill-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.col-btn-row {
+  width: 100%;
+  flex-direction: row;
+}
+.col-action-btn {
+  flex: 1;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.col-action-pink {
+  background-color: #F43F5E;
+}
+.col-btn-gap {
+  width: 10px;
+}
+.col-action-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.col-action-text-white {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.catalog-view {
+  width: 100%;
+}
+.catalog-header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  padding-right: 30px;
+}
+.catalog-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.catalog-back-btn {
+  background-color: #FEF08A;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.catalog-back-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.catalog-scroll {
+  height: 310px;
+  width: 100%;
+}
+.catalog-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.cat-brick-item {
+  width: 23%;
+  border-radius: 10px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.cat-brick-locked {
+  opacity: 0.65;
+}
+.cat-brick-emoji {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+.cat-brick-name {
+  font-size: 9px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+/* 壁纸 Tab */
+.frag-banner {
+  background-color: #FEF9C3;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #CA8A04;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+.frag-banner-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #854D0E;
+}
+.wp-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.wp-card {
+  width: 48%;
+  background-color: #FFFFFF;
+  border-radius: 14px;
+  padding: 8px;
+  margin-bottom: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.wp-card-active {
+  background-color: #FEF9C3;
+  border-color: #EA580C;
+}
+.wp-title-pill {
+  background-color: #1A1A1A;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+.wp-title-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.wp-oval-frame {
+  width: 74px;
+  height: 82px;
+  border-radius: 40px;
+  border-width: 4px;
+  border-style: solid;
+  border-color: #B47B48;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+.wp-oval-emoji {
+  font-size: 26px;
+}
+.wp-status-pill {
+  background-color: #E2E8F0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 99px;
+}
+.wp-status-using {
+  background-color: #22C55E;
+}
+.wp-status-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.wp-frag-row {
+  flex-direction: row;
+  align-items: center;
+}
+.wp-frag-bar {
+  background-color: #1A1A1A;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 6px;
+  margin-right: 4px;
+}
+.wp-frag-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.wp-gift-icon {
+  font-size: 16px;
+}
+.col-confirm-btn {
+  width: 60%;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.col-confirm-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+/* 图2 同款：壁纸 3x3 碎片收集详情弹窗 */
+.wp-detail-modal {
+  width: 100%;
+  position: relative;
+  background-color: #FFFFFF;
+  border-radius: 20px;
+  padding: 18px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.wp-detail-top-pill {
+  background-color: #1A1A1A;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 22px;
+  padding-right: 22px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+.wp-detail-top-text {
+  font-size: 17px;
+  font-weight: bold;
+  color: #FDE047;
+}
+.wp-progress-panel {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  background-color: #E5E7EB;
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 14px;
+}
+.wp-progress-left {
+  flex: 1;
+  margin-right: 10px;
+}
+.wp-red-ribbon {
+  align-self: flex-start;
+  background-color: #EF4444;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+.wp-red-ribbon-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.wp-bar-track {
+  width: 100%;
+  height: 18px;
+  position: relative;
+  background-color: #374151;
+  border-radius: 9px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.wp-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background-color: #22C55E;
+}
+.wp-bar-label {
+  font-size: 11px;
+  font-weight: bold;
+  color: #FFFFFF;
+  z-index: 2;
+}
+.wp-big-gift {
+  font-size: 36px;
+}
+.wp-puzzle-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.wp-puzzle-cell {
+  width: 30.5%;
+  height: 82px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  align-items: center;
+  justify-content: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.wp-puzzle-lit {
+  border-color: #1A1A1A;
+}
+.wp-piece-icon {
+  font-size: 34px;
+}
+.wp-piece-q {
+  font-size: 32px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+.wp-detail-btn {
+  width: 100%;
+  border-radius: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+.wp-detail-btn-use {
+  background-color: #22C55E;
+}
+.wp-detail-btn-done {
+  background-color: #FEF08A;
+}
+.wp-detail-btn-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+.wp-detail-tip-box {
+  width: 100%;
+  background-color: #FEF9C3;
+  border-radius: 10px;
+  padding: 8px;
+  align-items: center;
+}
+.wp-detail-tip-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #854D0E;
+  text-align: center;
+}

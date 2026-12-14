@@ -159,16 +159,7 @@ function saveThemeId(themeId) {
   } catch (e) {
   }
 }
-function getThemeById(themeId) {
-  for (let i = 0; i < BRICK_THEMES.length; i++) {
-    if (BRICK_THEMES[i].id == themeId) {
-      return BRICK_THEMES[i];
-    }
-  }
-  return BRICK_THEMES[0];
-}
 exports.BRICK_THEMES = BRICK_THEMES;
 exports.getSavedThemeId = getSavedThemeId;
-exports.getThemeById = getThemeById;
 exports.saveThemeId = saveThemeId;
 //# sourceMappingURL=../../.sourcemap/mp-weixin/utils/themes.js.map

@@ -1,5 +1,5 @@
 <template>
-  <view class="game-page">
+  <view class="game-page" :style="{ backgroundColor: activeWallpaper.pageBg }">
     <view class="status-bar" :style="{ height: statusBarHeight + 'px' }"></view>
 
     <!-- 顶部栏：避开右侧微信胶囊按钮 -->
@@ -28,9 +28,6 @@
       <view class="tool-btn-cartoon" @click="onToggleMute">
         <text class="tool-btn-text">{{ soundMuted ? '🔇' : '🔊' }}</text>
       </view>
-      <view class="tool-btn-cartoon" @click="cycleTheme">
-        <text class="tool-btn-text">{{ currentTheme.preview }}</text>
-      </view>
       <view class="tool-btn-cartoon" @click="confirmRestart">
         <text class="tool-btn-text">🔄</text>
       </view>
@@ -49,15 +46,22 @@
       </view>
     </view>
 
-    <!-- 3D 卡通棋盘区域（震屏 + 中心向外3D水波纹浪峰 + 打击粒子层） -->
+    <!-- 3D 卡通棋盘区域（震屏 + 中心向外3D水波纹浪峰 + 打击粒子层 + 自定义壁纸背景） -->
     <view class="board-outer">
       <view
         class="board-frame-cartoon"
-        :style="{ transform: 'translate(' + shakeX + 'px, ' + shakeY + 'px)' }"
+        :style="{
+          backgroundColor: activeWallpaper.boardFrameBg,
+          transform: 'translate(' + shakeX + 'px, ' + shakeY + 'px)'
+        }"
       >
         <view
           class="board-stage"
-          :style="{ width: boardWidth + 'px', height: boardHeight + 'px' }"
+          :style="{
+            width: boardWidth + 'px',
+            height: boardHeight + 'px',
+            backgroundColor: activeWallpaper.boardStageBg
+          }"
           @touchmove.stop.prevent="onBoardTouchMove"
           @touchend="onBoardTouchEnd"
           @touchcancel="onBoardTouchEnd"
@@ -71,7 +75,8 @@
               left: slot.left + 'px',
               top: slot.top + 'px',
               width: tileSize + 'px',
-              height: tileSize + 'px'
+              height: tileSize + 'px',
+              backgroundColor: activeWallpaper.slotBg
             }"
           ></view>
 
@@ -253,6 +258,13 @@
           </view>
         </view>
 
+        <!-- 破纪录新奖励：解锁新砖块 + 领取壁纸碎片 -->
+        <view v-if="recordReward != null && recordReward.isNewRecord" class="reward-box-3d">
+          <text class="reward-box-title">🎁 恭喜刷新最高层数纪录！已自动领取：</text>
+          <text v-if="recordReward.unlockedBrick != null" class="reward-box-line">✨ 新砖块图鉴：{{ recordReward.unlockedBrick.icon }} {{ recordReward.unlockedBrick.name }}（可在首页「收藏」替换）</text>
+          <text class="reward-box-line">🧩 壁纸碎片 +1（当前 {{ recordReward.totalFragments }}/9，满 9 片可兑完整壁纸）</text>
+        </view>
+
         <view class="love-note-box">
           <text class="love-note-label">💌 对象留的通关夸奖：</text>
           <text class="love-note-text">{{ victoryLoveNote }}</text>
@@ -283,6 +295,7 @@ import {
   cloneGrid,
   countRemainingTiles,
   canDirectMatch,
+  findAdjacentIdenticalNeighbor,
   findDirectMatchInDirection,
   buildPushPlan,
   computePushVisualOffsets,
@@ -292,12 +305,14 @@ import {
   shuffleRemainingTiles
 } from '../../utils/game-engine.uts'
 import {
-  BRICK_THEMES,
-  BrickTheme,
-  getSavedThemeId,
-  saveThemeId,
-  getThemeById
-} from '../../utils/themes.uts'
+  BrickStyleItem,
+  WallpaperItem,
+  RecordRewardResult,
+  loadCollectionState,
+  getActiveBoardBricks,
+  getWallpaperById,
+  claimNewRecordReward
+} from '../../utils/collection.uts'
 import {
   DEFAULT_VICTORY_MESSAGES,
   COMBO_TEXTS,
@@ -393,14 +408,15 @@ const levelConfig = ref<LevelConfig>(getLevelConfig('free', 1))
 const soundMuted = ref<boolean>(isSoundMuted())
 const showLoadingOverlay = ref<boolean>(true)
 
-const themeId = ref<string>(getSavedThemeId())
-const currentTheme = computed<BrickTheme>(() : BrickTheme => getThemeById(themeId.value))
+const collectionState = ref(loadCollectionState())
+const activeBoardBricks = computed<BrickStyleItem[]>(() : BrickStyleItem[] => getActiveBoardBricks(collectionState.value))
+const activeWallpaper = computed<WallpaperItem>(() : WallpaperItem => getWallpaperById(collectionState.value.activeWallpaperId))
 
-// 棋盘尺寸自适应
-const cellStep = ref<number>(42)
-const tileGap = ref<number>(5)
-const tileSize = computed<number>(() : number => Math.max(24, cellStep.value - tileGap.value))
-const iconFontSize = computed<number>(() : number => Math.max(16, Math.floor(tileSize.value * 0.56)))
+// 10x14 紧凑棋盘尺寸自适应
+const cellStep = ref<number>(33)
+const tileGap = ref<number>(3)
+const tileSize = computed<number>(() : number => Math.max(20, cellStep.value - tileGap.value))
+const iconFontSize = computed<number>(() : number => Math.max(14, Math.floor(tileSize.value * 0.6)))
 const boardWidth = computed<number>(() : number => levelConfig.value.cols * cellStep.value + tileGap.value)
 const boardHeight = computed<number>(() : number => levelConfig.value.rows * cellStep.value + tileGap.value)
 
@@ -440,12 +456,21 @@ const pendingPropKey = ref<string>('')
 const praiseInput = ref<string>('')
 const praiseError = ref<string>('')
 
-// 通关红本房产证弹窗
+// 通关红本房产证弹窗 & 破纪录奖励
 const showVictoryModal = ref<boolean>(false)
 const victoryMessagesPool = ref<string[]>(DEFAULT_VICTORY_MESSAGES)
 const victoryLoveNote = ref<string>(DEFAULT_VICTORY_MESSAGES[0])
 const earnedDeed = ref<PropertyDeed>(getPropertyDeedForLevel(1))
+const recordReward = ref<RecordRewardResult | null>(null)
 const currentFloorBase = ref<number>(loadLocalRecords().length)
+
+// 双击检测 & 同类砖块左右摇摆提示
+const lastTapRow = ref<number>(-1)
+const lastTapCol = ref<number>(-1)
+const lastTapAt = ref<number>(0)
+const wobbleTypeId = ref<number>(0)
+const wobbleAngle = ref<number>(0)
+let wobbleTimerId : number = 0
 
 // 拖拽状态
 const isDragging = ref<boolean>(false)
@@ -510,10 +535,12 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
 
   const step = cellStep.value
   const gap = tileGap.value
-  const theme = currentTheme.value
+  const boardBricks = activeBoardBricks.value
   const sel = selectedPos.value
   const h = hintMove.value
   const vMap = dragVisualMap.value
+  const wobType = wobbleTypeId.value
+  const wobDeg = wobbleAngle.value
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -521,7 +548,7 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
       if (typeId <= 0) {
         continue
       }
-      const visual = theme.tiles[(typeId - 1) % theme.tiles.length]
+      const visual = boardBricks[(typeId - 1) % boardBricks.length]
       let dx = 0
       let dy = 0
       const delta = vMap.get(`${r}_${c}`)
@@ -538,28 +565,28 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
       let tileTransform = 'scale(1) translateY(0px)'
 
       if (wave < ringIdx) {
-        // 尚未被中心水波纹扫到：隐藏在下方蓄势
         opacityVal = 0
-        tileTransform = 'scale(0.12) translateY(22px)'
+        tileTransform = 'scale(0.12) translateY(20px)'
       } else if (wave == ringIdx) {
-        // 浪峰波顶！高高弹起 + 放大 + 金色高光，水波纹肉眼极其震撼
         opacityVal = 1
         extraClass = 'brick-wave-crest'
-        tileTransform = 'scale(1.24) translateY(-12px)'
+        tileTransform = 'scale(1.22) translateY(-10px)'
       } else {
-        // 已落位，处理选中/提示/拖拽状态
-        if (sel != null && sel.row == r && sel.col == c) {
+        if (wobType > 0 && typeId == wobType) {
+          extraClass = 'brick-wobble'
+          tileTransform = `scale(1.1) rotate(${wobDeg}deg)`
+        } else if (sel != null && sel.row == r && sel.col == c) {
           extraClass = 'brick-selected'
-          tileTransform = 'scale(1.09) translateY(-4px)'
+          tileTransform = 'scale(1.08) translateY(-3px)'
         } else if (
           h != null &&
           ((h.from.row == r && h.from.col == c) || (h.to.row == r && h.to.col == c))
         ) {
           extraClass = 'brick-hint'
-          tileTransform = 'scale(1.07) translateY(-3px)'
+          tileTransform = 'scale(1.06) translateY(-2px)'
         } else if (dx != 0 || dy != 0) {
           extraClass = 'brick-dragging'
-          tileTransform = 'scale(1.05) translateY(-2px)'
+          tileTransform = 'scale(1.04) translateY(-2px)'
         }
       }
 
@@ -586,15 +613,56 @@ function computeBoardMetrics() : void {
   try {
     const info = uni.getWindowInfo()
     statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 6 : 28
-    const availW = info.windowWidth - 36
-    const availH = info.windowHeight - statusBarHeight.value - 295
+    const availW = info.windowWidth - 22
+    const availH = info.windowHeight - statusBarHeight.value - 266
     const maxStepByW = Math.floor((availW - tileGap.value) / levelConfig.value.cols)
     const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows)
-    const best = Math.min(maxStepByW, maxStepByH, 50)
-    cellStep.value = Math.max(28, best)
+    const best = Math.min(maxStepByW, maxStepByH, 38)
+    cellStep.value = Math.max(22, best)
   } catch (e) {
-    cellStep.value = 38
+    cellStep.value = 32
   }
+}
+
+function stopWobbleTimer() : void {
+  if (wobbleTimerId != 0) {
+    clearTimeout(wobbleTimerId)
+    wobbleTimerId = 0
+  }
+}
+
+/**
+ * 双击任意砖块：手机震动 + 全盘所有相同图案砖块一起左右摇摆高亮
+ */
+function triggerSameTypeWobble(typeId : number) : void {
+  stopWobbleTimer()
+  try {
+    uni.vibrateShort({})
+  } catch (e) {
+    // ignore
+  }
+  playSfx('tap')
+
+  const boardBricks = activeBoardBricks.value
+  const brick = boardBricks[(typeId - 1) % boardBricks.length]
+  hintBanner.value = `👀 已摇摆高亮全盘【${brick.icon} ${brick.name}】！`
+
+  wobbleTypeId.value = typeId
+  const seq : number[] = [-15, 15, -12, 12, -7, 7, 0]
+  let idx = 0
+
+  const stepNext = () => {
+    if (idx < seq.length) {
+      wobbleAngle.value = seq[idx]
+      idx++
+      wobbleTimerId = setTimeout(stepNext, 75)
+    } else {
+      wobbleTypeId.value = 0
+      wobbleAngle.value = 0
+      wobbleTimerId = 0
+    }
+  }
+  stepNext()
 }
 
 function stopRippleTimer() : void {
@@ -827,6 +895,11 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
 function restoreSavedLevel() : boolean {
   const saved = loadGameProgress()
   if (saved == null) return false
+  // 若旧存档不是 10x14 棋盘，自动忽略并开启全新 10x14
+  if (saved.grid.length != 14 || (saved.grid.length > 0 && saved.grid[0].length != 10)) {
+    clearGameProgress()
+    return false
+  }
   mode.value = saved.mode
   level.value = saved.level
   levelConfig.value = getLevelConfig(saved.mode, saved.level)
@@ -939,6 +1012,10 @@ async function handleVictory() : Promise<void> {
   earnedDeed.value = deed
   currentFloorBase.value = deed.level
 
+  // 破纪录层数时自动解锁 1 个新砖块样式 + 1 个壁纸碎片
+  recordReward.value = claimNewRecordReward(deed.level)
+  collectionState.value = loadCollectionState()
+
   const pool = victoryMessagesPool.value.length > 0 ? victoryMessagesPool.value : DEFAULT_VICTORY_MESSAGES
   const pickIdx = Math.floor(Math.random() * pool.length)
   victoryLoveNote.value = pool[pickIdx]
@@ -1034,6 +1111,39 @@ function handleTapTile(r : number, c : number) : void {
   if (r < 0 || c < 0 || grid.value[r][c] <= 0) {
     return
   }
+
+  const now = Date.now()
+  const isDoubleTap = (lastTapRow.value == r && lastTapCol.value == c && (now - lastTapAt.value) <= 360)
+
+  if (isDoubleTap) {
+    lastTapAt.value = 0
+    lastTapRow.value = -1
+    lastTapCol.value = -1
+
+    // 1. 双击相邻同款砖块 -> 直接秒消！
+    const adj = findAdjacentIdenticalNeighbor(grid.value, r, c)
+    if (adj != null) {
+      pushUndoSnapshot()
+      const next = cloneGrid(grid.value)
+      next[r][c] = 0
+      next[adj.row][adj.col] = 0
+      grid.value = next
+      steps.value += 1
+      triggerMatchEffects({ row: r, col: c }, adj)
+      checkPostMoveState()
+      return
+    }
+
+    // 2. 非相邻砖块双击 -> 震动 + 全盘所有同款砖块左右摇摆高亮！
+    selectedPos.value = null
+    triggerSameTypeWobble(grid.value[r][c])
+    return
+  }
+
+  lastTapRow.value = r
+  lastTapCol.value = c
+  lastTapAt.value = now
+
   const sel = selectedPos.value
   if (sel == null) {
     playSfx('tap')
@@ -1283,25 +1393,6 @@ function onToggleMute() : void {
   })
 }
 
-function cycleTheme() : void {
-  playSfx('tap')
-  let idx = 0
-  for (let i = 0; i < BRICK_THEMES.length; i++) {
-    if (BRICK_THEMES[i].id == themeId.value) {
-      idx = i
-      break
-    }
-  }
-  const nextTheme = BRICK_THEMES[(idx + 1) % BRICK_THEMES.length]
-  themeId.value = nextTheme.id
-  saveThemeId(nextTheme.id)
-  uni.showToast({
-    title: `皮肤：${nextTheme.name}`,
-    icon: 'none',
-    duration: 1000
-  })
-}
-
 function confirmRestart() : void {
   playSfx('tap')
   uni.showModal({
@@ -1374,6 +1465,7 @@ onUnload(() => {
   persistCurrentProgress()
   stopTimer()
   stopRippleTimer()
+  stopWobbleTimer()
   if (loadingTimerId != 0) {
     clearTimeout(loadingTimerId)
     loadingTimerId = 0
@@ -1586,25 +1678,32 @@ onUnload(() => {
 
 .brick-tile-3d {
   position: absolute;
-  border-radius: 10px;
-  border-width: 2px;
-  border-bottom-width: 5px;
+  border-radius: 7px;
+  border-width: 1.5px;
+  border-bottom-width: 4px;
   border-style: solid;
   align-items: center;
   justify-content: center;
   transition-property: transform, opacity;
-  transition-duration: 240ms;
-  transition-timing-function: cubic-bezier(0.22, 1.4, 0.36, 1);
+  transition-duration: 120ms;
+  transition-timing-function: ease-out;
 }
 
 .brick-gloss {
   position: absolute;
   top: 2px;
-  left: 4px;
-  right: 4px;
-  height: 4px;
-  border-radius: 4px;
+  left: 3px;
+  right: 3px;
+  height: 3px;
+  border-radius: 3px;
   background-color: rgba(255, 255, 255, 0.72);
+}
+
+.brick-wobble {
+  border-width: 2px;
+  border-color: #FF2E63;
+  border-bottom-color: #B81D46;
+  z-index: 25;
 }
 
 .brick-wave-crest {
@@ -2023,6 +2122,30 @@ onUnload(() => {
   font-size: 16px;
   color: #FDE68A;
   font-weight: bold;
+}
+
+.reward-box-3d {
+  width: 100%;
+  background-color: #FEF9C3;
+  border-radius: 12px;
+  padding: 10px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #EAB308;
+  margin-bottom: 10px;
+}
+
+.reward-box-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #B45309;
+  margin-bottom: 4px;
+}
+
+.reward-box-line {
+  font-size: 11px;
+  color: #1A1A1A;
+  line-height: 18px;
 }
 
 .love-note-box {

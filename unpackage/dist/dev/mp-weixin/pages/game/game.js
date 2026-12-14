@@ -1,7 +1,7 @@
 "use strict";
 const common_vendor = require("../../common/vendor.js");
 const utils_gameEngine = require("../../utils/game-engine.js");
-const utils_themes = require("../../utils/themes.js");
+const utils_collection = require("../../utils/collection.js");
 const utils_praiseValidator = require("../../utils/praise-validator.js");
 const utils_realEstate = require("../../utils/real-estate.js");
 const utils_cloudService = require("../../utils/cloud-service.js");
@@ -195,17 +195,20 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const levelConfig = common_vendor.ref(utils_gameEngine.getLevelConfig("free", 1));
     const soundMuted = common_vendor.ref(utils_sound.isSoundMuted());
     const showLoadingOverlay = common_vendor.ref(true);
-    const themeId = common_vendor.ref(utils_themes.getSavedThemeId());
-    const currentTheme = common_vendor.computed(() => {
-      return utils_themes.getThemeById(themeId.value);
+    const collectionState = common_vendor.ref(utils_collection.loadCollectionState());
+    const activeBoardBricks = common_vendor.computed(() => {
+      return utils_collection.getActiveBoardBricks(collectionState.value);
     });
-    const cellStep = common_vendor.ref(42);
-    const tileGap = common_vendor.ref(5);
+    const activeWallpaper = common_vendor.computed(() => {
+      return utils_collection.getWallpaperById(collectionState.value.activeWallpaperId);
+    });
+    const cellStep = common_vendor.ref(33);
+    const tileGap = common_vendor.ref(3);
     const tileSize = common_vendor.computed(() => {
-      return Math.max(24, cellStep.value - tileGap.value);
+      return Math.max(20, cellStep.value - tileGap.value);
     });
     const iconFontSize = common_vendor.computed(() => {
-      return Math.max(16, Math.floor(tileSize.value * 0.56));
+      return Math.max(14, Math.floor(tileSize.value * 0.6));
     });
     const boardWidth = common_vendor.computed(() => {
       return levelConfig.value.cols * cellStep.value + tileGap.value;
@@ -242,7 +245,14 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
     const victoryMessagesPool = common_vendor.ref(utils_praiseValidator.DEFAULT_VICTORY_MESSAGES);
     const victoryLoveNote = common_vendor.ref(utils_praiseValidator.DEFAULT_VICTORY_MESSAGES[0]);
     const earnedDeed = common_vendor.ref(utils_realEstate.getPropertyDeedForLevel(1));
+    const recordReward = common_vendor.ref(null);
     const currentFloorBase = common_vendor.ref(utils_cloudService.loadLocalRecords().length);
+    const lastTapRow = common_vendor.ref(-1);
+    const lastTapCol = common_vendor.ref(-1);
+    const lastTapAt = common_vendor.ref(0);
+    const wobbleTypeId = common_vendor.ref(0);
+    const wobbleAngle = common_vendor.ref(0);
+    let wobbleTimerId = 0;
     const isDragging = common_vendor.ref(false);
     const dragStartRow = common_vendor.ref(-1);
     const dragStartCol = common_vendor.ref(-1);
@@ -304,17 +314,19 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       const wave = rippleWaveStep.value;
       const step = cellStep.value;
       const gap = tileGap.value;
-      const theme = currentTheme.value;
+      const boardBricks = activeBoardBricks.value;
       const sel = selectedPos.value;
       const h = hintMove.value;
       const vMap = dragVisualMap.value;
+      const wobType = wobbleTypeId.value;
+      const wobDeg = wobbleAngle.value;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const typeId = g[r][c];
           if (typeId <= 0) {
             continue;
           }
-          const visual = theme.tiles[(typeId - 1) % theme.tiles.length];
+          const visual = boardBricks[(typeId - 1) % boardBricks.length];
           let dx = 0;
           let dy = 0;
           const delta = vMap.get(`${r}_${c}`);
@@ -329,21 +341,24 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
           let tileTransform = "scale(1) translateY(0px)";
           if (wave < ringIdx) {
             opacityVal = 0;
-            tileTransform = "scale(0.12) translateY(22px)";
+            tileTransform = "scale(0.12) translateY(20px)";
           } else if (wave == ringIdx) {
             opacityVal = 1;
             extraClass = "brick-wave-crest";
-            tileTransform = "scale(1.24) translateY(-12px)";
+            tileTransform = "scale(1.22) translateY(-10px)";
           } else {
-            if (sel != null && sel.row == r && sel.col == c) {
+            if (wobType > 0 && typeId == wobType) {
+              extraClass = "brick-wobble";
+              tileTransform = `scale(1.1) rotate(${wobDeg}deg)`;
+            } else if (sel != null && sel.row == r && sel.col == c) {
               extraClass = "brick-selected";
-              tileTransform = "scale(1.09) translateY(-4px)";
+              tileTransform = "scale(1.08) translateY(-3px)";
             } else if (h != null && (h.from.row == r && h.from.col == c || h.to.row == r && h.to.col == c)) {
               extraClass = "brick-hint";
-              tileTransform = "scale(1.07) translateY(-3px)";
+              tileTransform = "scale(1.06) translateY(-2px)";
             } else if (dx != 0 || dy != 0) {
               extraClass = "brick-dragging";
-              tileTransform = "scale(1.05) translateY(-2px)";
+              tileTransform = "scale(1.04) translateY(-2px)";
             }
           }
           list.push(new RenderTile({
@@ -368,15 +383,47 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       try {
         const info = common_vendor.index.getWindowInfo();
         statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 6 : 28;
-        const availW = info.windowWidth - 36;
-        const availH = info.windowHeight - statusBarHeight.value - 295;
+        const availW = info.windowWidth - 22;
+        const availH = info.windowHeight - statusBarHeight.value - 266;
         const maxStepByW = Math.floor((availW - tileGap.value) / levelConfig.value.cols);
         const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows);
-        const best = Math.min(maxStepByW, maxStepByH, 50);
-        cellStep.value = Math.max(28, best);
+        const best = Math.min(maxStepByW, maxStepByH, 38);
+        cellStep.value = Math.max(22, best);
       } catch (e) {
-        cellStep.value = 38;
+        cellStep.value = 32;
       }
+    }
+    function stopWobbleTimer() {
+      if (wobbleTimerId != 0) {
+        clearTimeout(wobbleTimerId);
+        wobbleTimerId = 0;
+      }
+    }
+    function triggerSameTypeWobble(typeId) {
+      stopWobbleTimer();
+      try {
+        common_vendor.index.vibrateShort({});
+      } catch (e) {
+      }
+      utils_sound.playSfx("tap");
+      const boardBricks = activeBoardBricks.value;
+      const brick = boardBricks[(typeId - 1) % boardBricks.length];
+      hintBanner.value = `👀 已摇摆高亮全盘【${brick.icon} ${brick.name}】！`;
+      wobbleTypeId.value = typeId;
+      const seq = [-15, 15, -12, 12, -7, 7, 0];
+      let idx = 0;
+      const stepNext = () => {
+        if (idx < seq.length) {
+          wobbleAngle.value = seq[idx];
+          idx++;
+          wobbleTimerId = setTimeout(stepNext, 75);
+        } else {
+          wobbleTypeId.value = 0;
+          wobbleAngle.value = 0;
+          wobbleTimerId = 0;
+        }
+      };
+      stepNext();
     }
     function stopRippleTimer() {
       if (rippleTimerId != 0) {
@@ -591,6 +638,10 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       const saved = utils_cloudService.loadGameProgress();
       if (saved == null)
         return false;
+      if (saved.grid.length != 14 || saved.grid.length > 0 && saved.grid[0].length != 10) {
+        utils_cloudService.clearGameProgress();
+        return false;
+      }
       mode.value = saved.mode;
       level.value = saved.level;
       levelConfig.value = utils_gameEngine.getLevelConfig(saved.mode, saved.level);
@@ -690,6 +741,8 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         const deed = yield utils_cloudService.submitClearRecord(mode.value, level.value, steps.value, elapsedSec.value);
         earnedDeed.value = deed;
         currentFloorBase.value = deed.level;
+        recordReward.value = utils_collection.claimNewRecordReward(deed.level);
+        collectionState.value = utils_collection.loadCollectionState();
         const pool = victoryMessagesPool.value.length > 0 ? victoryMessagesPool.value : utils_praiseValidator.DEFAULT_VICTORY_MESSAGES;
         const pickIdx = Math.floor(Math.random() * pool.length);
         victoryLoveNote.value = pool[pickIdx];
@@ -777,6 +830,31 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       if (r < 0 || c < 0 || grid.value[r][c] <= 0) {
         return null;
       }
+      const now = Date.now();
+      const isDoubleTap = lastTapRow.value == r && lastTapCol.value == c && now - lastTapAt.value <= 360;
+      if (isDoubleTap) {
+        lastTapAt.value = 0;
+        lastTapRow.value = -1;
+        lastTapCol.value = -1;
+        const adj = utils_gameEngine.findAdjacentIdenticalNeighbor(grid.value, r, c);
+        if (adj != null) {
+          pushUndoSnapshot();
+          const next = utils_gameEngine.cloneGrid(grid.value);
+          next[r][c] = 0;
+          next[adj.row][adj.col] = 0;
+          grid.value = next;
+          steps.value += 1;
+          triggerMatchEffects(new utils_gameEngine.Pos({ row: r, col: c }), adj);
+          checkPostMoveState();
+          return null;
+        }
+        selectedPos.value = null;
+        triggerSameTypeWobble(grid.value[r][c]);
+        return null;
+      }
+      lastTapRow.value = r;
+      lastTapCol.value = c;
+      lastTapAt.value = now;
       const sel = selectedPos.value;
       if (sel == null) {
         utils_sound.playSfx("tap");
@@ -1007,24 +1085,6 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
         duration: 1e3
       });
     }
-    function cycleTheme() {
-      utils_sound.playSfx("tap");
-      let idx = 0;
-      for (let i = 0; i < utils_themes.BRICK_THEMES.length; i++) {
-        if (utils_themes.BRICK_THEMES[i].id == themeId.value) {
-          idx = i;
-          break;
-        }
-      }
-      const nextTheme = utils_themes.BRICK_THEMES[(idx + 1) % utils_themes.BRICK_THEMES.length];
-      themeId.value = nextTheme.id;
-      utils_themes.saveThemeId(nextTheme.id);
-      common_vendor.index.showToast({
-        title: `皮肤：${nextTheme.name}`,
-        icon: "none",
-        duration: 1e3
-      });
-    }
     function confirmRestart() {
       utils_sound.playSfx("tap");
       common_vendor.index.showModal(new common_vendor.UTSJSONObject({
@@ -1093,6 +1153,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       persistCurrentProgress();
       stopTimer();
       stopRippleTimer();
+      stopWobbleTimer();
       if (loadingTimerId != 0) {
         clearTimeout(loadingTimerId);
         loadingTimerId = 0;
@@ -1106,36 +1167,35 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
       "raw js";
       const __returned__ = common_vendor.e({
         a: statusBarHeight.value + "px",
-        b: common_vendor.o(goBack, "45"),
+        b: common_vendor.o(goBack, "60"),
         c: common_vendor.t(levelConfig.value.title),
         d: common_vendor.t(nextDeedPreview.value),
         e: common_vendor.t(remainingCount.value),
         f: common_vendor.t(steps.value),
         g: common_vendor.t(timeText.value),
         h: common_vendor.t(soundMuted.value ? "🔇" : "🔊"),
-        i: common_vendor.o(onToggleMute, "23"),
-        j: common_vendor.t(currentTheme.value.preview),
-        k: common_vendor.o(cycleTheme, "db"),
-        l: common_vendor.o(confirmRestart, "1b"),
-        m: comboBanner.value.length > 0
+        i: common_vendor.o(onToggleMute, "34"),
+        j: common_vendor.o(confirmRestart, "81"),
+        k: comboBanner.value.length > 0
       }, comboBanner.value.length > 0 ? {
-        n: common_vendor.t(comboBanner.value)
+        l: common_vendor.t(comboBanner.value)
       } : hintBanner.value.length > 0 ? {
-        p: common_vendor.t(hintBanner.value)
+        n: common_vendor.t(hintBanner.value)
       } : {
-        q: common_vendor.t(levelConfig.value.subtitle)
+        o: common_vendor.t(levelConfig.value.subtitle)
       }, {
-        o: hintBanner.value.length > 0,
-        r: common_vendor.f(slotList.value, (slot, k0, i0) => {
+        m: hintBanner.value.length > 0,
+        p: common_vendor.f(slotList.value, (slot, k0, i0) => {
           return {
             a: slot.key,
             b: slot.left + "px",
             c: slot.top + "px"
           };
         }),
-        s: tileSize.value + "px",
-        t: tileSize.value + "px",
-        v: common_vendor.f(renderTiles.value, (tile, k0, i0) => {
+        q: tileSize.value + "px",
+        r: tileSize.value + "px",
+        s: activeWallpaper.value.slotBg,
+        t: common_vendor.f(renderTiles.value, (tile, k0, i0) => {
           return {
             a: common_vendor.t(tile.icon),
             b: tile.key,
@@ -1152,10 +1212,10 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             }, tile.key)
           };
         }),
-        w: iconFontSize.value + "px",
+        v: iconFontSize.value + "px",
+        w: tileSize.value + "px",
         x: tileSize.value + "px",
-        y: tileSize.value + "px",
-        z: common_vendor.f(burstRings.value, (ring, k0, i0) => {
+        y: common_vendor.f(burstRings.value, (ring, k0, i0) => {
           return {
             a: ring.id,
             b: ring.left + "px",
@@ -1165,9 +1225,9 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             f: ring.expanded ? "scale(2.2)" : "scale(0.45)"
           };
         }),
+        z: tileSize.value + "px",
         A: tileSize.value + "px",
-        B: tileSize.value + "px",
-        C: common_vendor.f(particles.value, (p, k0, i0) => {
+        B: common_vendor.f(particles.value, (p, k0, i0) => {
           return {
             a: p.id,
             b: (p.flying ? p.endX : p.startX) + "px",
@@ -1179,7 +1239,7 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             h: p.flying ? "scale(0.2) rotate(180deg)" : "scale(1.2) rotate(0deg)"
           };
         }),
-        D: common_vendor.f(hitFloats.value, (ft, k0, i0) => {
+        C: common_vendor.f(hitFloats.value, (ft, k0, i0) => {
           return {
             a: common_vendor.t(ft.text),
             b: ft.id,
@@ -1189,77 +1249,93 @@ const _sfc_main = /* @__PURE__ */ common_vendor.defineComponent({
             f: ft.rising ? "scale(1.25)" : "scale(0.85)"
           };
         }),
-        E: boardWidth.value + "px",
-        F: boardHeight.value + "px",
-        G: common_vendor.o(onBoardTouchMove, "31"),
-        H: common_vendor.o(onBoardTouchEnd, "b8"),
-        I: common_vendor.o(onBoardTouchEnd, "ac"),
-        J: "translate(" + shakeX.value + "px, " + shakeY.value + "px)",
-        K: common_vendor.t(propsInv.value.undo > 0 ? "x" + propsInv.value.undo.toString() : "夸夸领"),
-        L: common_vendor.n(propsInv.value.undo > 0 ? "prop-tag-has" : "prop-tag-praise"),
-        M: common_vendor.o(($event) => {
+        D: boardWidth.value + "px",
+        E: boardHeight.value + "px",
+        F: activeWallpaper.value.boardStageBg,
+        G: common_vendor.o(onBoardTouchMove, "0f"),
+        H: common_vendor.o(onBoardTouchEnd, "25"),
+        I: common_vendor.o(onBoardTouchEnd, "3b"),
+        J: activeWallpaper.value.boardFrameBg,
+        K: "translate(" + shakeX.value + "px, " + shakeY.value + "px)",
+        L: common_vendor.t(propsInv.value.undo > 0 ? "x" + propsInv.value.undo.toString() : "夸夸领"),
+        M: common_vendor.n(propsInv.value.undo > 0 ? "prop-tag-has" : "prop-tag-praise"),
+        N: common_vendor.o(($event) => {
           return onPropTap("undo");
-        }, "5c"),
-        N: common_vendor.t(propsInv.value.hint > 0 ? "x" + propsInv.value.hint.toString() : "夸夸领"),
-        O: common_vendor.n(propsInv.value.hint > 0 ? "prop-tag-has" : "prop-tag-praise"),
-        P: common_vendor.o(($event) => {
+        }, "6b"),
+        O: common_vendor.t(propsInv.value.hint > 0 ? "x" + propsInv.value.hint.toString() : "夸夸领"),
+        P: common_vendor.n(propsInv.value.hint > 0 ? "prop-tag-has" : "prop-tag-praise"),
+        Q: common_vendor.o(($event) => {
           return onPropTap("hint");
-        }, "47"),
-        Q: common_vendor.t(propsInv.value.shuffle > 0 ? "x" + propsInv.value.shuffle.toString() : "夸夸领"),
-        R: common_vendor.n(propsInv.value.shuffle > 0 ? "prop-tag-has" : "prop-tag-praise"),
-        S: common_vendor.o(($event) => {
+        }, "bf"),
+        R: common_vendor.t(propsInv.value.shuffle > 0 ? "x" + propsInv.value.shuffle.toString() : "夸夸领"),
+        S: common_vendor.n(propsInv.value.shuffle > 0 ? "prop-tag-has" : "prop-tag-praise"),
+        T: common_vendor.o(($event) => {
           return onPropTap("shuffle");
-        }, "c9"),
-        T: common_vendor.t(propsInv.value.eliminate > 0 ? "x" + propsInv.value.eliminate.toString() : "夸夸领"),
-        U: common_vendor.n(propsInv.value.eliminate > 0 ? "prop-tag-has" : "prop-tag-praise"),
-        V: common_vendor.o(($event) => {
+        }, "e1"),
+        U: common_vendor.t(propsInv.value.eliminate > 0 ? "x" + propsInv.value.eliminate.toString() : "夸夸领"),
+        V: common_vendor.n(propsInv.value.eliminate > 0 ? "prop-tag-has" : "prop-tag-praise"),
+        W: common_vendor.o(($event) => {
           return onPropTap("eliminate");
-        }, "52"),
-        W: showLoadingOverlay.value
+        }, "eb"),
+        X: showLoadingOverlay.value
       }, showLoadingOverlay.value ? {
-        X: common_vendor.f(20, (idx, k0, i0) => {
+        Y: common_vendor.f(20, (idx, k0, i0) => {
           return {
             a: idx
           };
         })
       } : {}, {
-        Y: showPraiseModal.value
+        Z: showPraiseModal.value
       }, showPraiseModal.value ? common_vendor.e({
-        Z: common_vendor.t(pendingPropName.value),
-        aa: praiseInput.value,
-        ab: common_vendor.o(($event) => {
+        aa: common_vendor.t(pendingPropName.value),
+        ab: praiseInput.value,
+        ac: common_vendor.o(($event) => {
           return praiseInput.value = $event.detail.value;
-        }, "c0"),
-        ac: praiseError.value.length > 0
+        }, "3f"),
+        ad: praiseError.value.length > 0
       }, praiseError.value.length > 0 ? {
-        ad: common_vendor.t(praiseError.value)
+        ae: common_vendor.t(praiseError.value)
       } : {}, {
-        ae: common_vendor.o(closePraiseModal, "32"),
-        af: common_vendor.o(submitPraiseAndClaim, "10"),
-        ag: common_vendor.o(() => {
-        }, "8e"),
-        ah: common_vendor.o(closePraiseModal, "81")
+        af: common_vendor.o(closePraiseModal, "3e"),
+        ag: common_vendor.o(submitPraiseAndClaim, "89"),
+        ah: common_vendor.o(() => {
+        }, "79"),
+        ai: common_vendor.o(closePraiseModal, "48")
       }) : {}, {
-        ai: showVictoryModal.value
-      }, showVictoryModal.value ? {
-        aj: common_vendor.t(timeText.value),
-        ak: common_vendor.t(steps.value),
-        al: common_vendor.t(earnedDeed.value.badgeIcon),
-        am: common_vendor.t(earnedDeed.value.tierName),
-        an: common_vendor.t(earnedDeed.value.certNo),
-        ao: common_vendor.t(earnedDeed.value.fullAddress),
-        ap: common_vendor.t(earnedDeed.value.layout),
-        aq: common_vendor.t(earnedDeed.value.level),
-        ar: common_vendor.t(earnedDeed.value.valueText),
-        as: common_vendor.t(victoryLoveNote.value),
-        at: common_vendor.t(victoryNextBtnText.value),
-        av: common_vendor.o(onVictoryNext, "88"),
-        aw: common_vendor.o(goBack, "09")
+        aj: showVictoryModal.value
+      }, showVictoryModal.value ? common_vendor.e({
+        ak: common_vendor.t(timeText.value),
+        al: common_vendor.t(steps.value),
+        am: common_vendor.t(earnedDeed.value.badgeIcon),
+        an: common_vendor.t(earnedDeed.value.tierName),
+        ao: common_vendor.t(earnedDeed.value.certNo),
+        ap: common_vendor.t(earnedDeed.value.fullAddress),
+        aq: common_vendor.t(earnedDeed.value.layout),
+        ar: common_vendor.t(earnedDeed.value.level),
+        as: common_vendor.t(earnedDeed.value.valueText),
+        at: recordReward.value != null && recordReward.value.isNewRecord
+      }, recordReward.value != null && recordReward.value.isNewRecord ? common_vendor.e({
+        av: recordReward.value.unlockedBrick != null
+      }, recordReward.value.unlockedBrick != null ? {
+        aw: common_vendor.t(recordReward.value.unlockedBrick.icon),
+        ax: common_vendor.t(recordReward.value.unlockedBrick.name)
       } : {}, {
-        ax: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
-        ay: `${_ctx.u_s_b_h}px`,
-        az: `${_ctx.u_s_a_i_b}px`,
-        aA: common_vendor.pvhc(_ctx.$scope.data.ahc)
+        ay: common_vendor.t(recordReward.value.totalFragments)
+      }) : {}, {
+        az: common_vendor.t(victoryLoveNote.value),
+        aA: common_vendor.t(victoryNextBtnText.value),
+        aB: common_vendor.o(onVictoryNext, "c1"),
+        aC: common_vendor.o(goBack, "2e")
+      }) : {}, {
+        aD: common_vendor.sei(common_vendor.gei(_ctx, ""), "view"),
+        aE: common_vendor.s({
+          backgroundColor: activeWallpaper.value.pageBg
+        }),
+        aF: common_vendor.s({
+          "--status-bar-height": `${_ctx.u_s_b_h}px`,
+          "--uni-safe-area-inset-bottom": `${_ctx.u_s_a_i_b}px`
+        }),
+        aG: common_vendor.pvhc(_ctx.$scope.data.ahc)
       });
       return __returned__;
     };

@@ -165,8 +165,8 @@
           <view class="daily-green-lip"></view>
         </view>
 
-        <view class="corner-btn" @click="goRecords('praises')">
-          <text class="corner-icon">💌</text>
+        <view class="corner-btn" @click="openCollectionModal('bricks')">
+          <text class="corner-icon">⭐</text>
           <text class="corner-text">收藏</text>
         </view>
       </view>
@@ -197,7 +197,268 @@
       </view>
     </view>
 
-    <!-- ⚙️ 设置 & 皮肤切换弹窗 -->
+    <!-- ⭐ 图2 & 图3 同款三标签「收藏」弹窗（房产 / 砖块 / 壁纸） -->
+    <view v-if="showCollectionModal" class="modal-mask" @click="closeCollectionModal">
+      <view class="col-modal-shell" @click.stop>
+        <!-- 顶部三标签（房产 / 砖块 / 壁纸） -->
+        <view class="col-tabs-row">
+          <view
+            class="col-tab"
+            :class="colTab == 'property' ? 'col-tab-active' : ''"
+            @click="switchColTab('property')"
+          >
+            <text class="col-tab-text">房产</text>
+          </view>
+          <view
+            class="col-tab"
+            :class="colTab == 'bricks' ? 'col-tab-active' : ''"
+            @click="switchColTab('bricks')"
+          >
+            <text class="col-tab-text">砖块</text>
+          </view>
+          <view
+            class="col-tab"
+            :class="colTab == 'wallpaper' ? 'col-tab-active' : ''"
+            @click="switchColTab('wallpaper')"
+          >
+            <text class="col-tab-text">壁纸</text>
+          </view>
+        </view>
+
+        <!-- 主体白底粗黑框卡片 -->
+        <view class="col-body-card">
+          <view class="col-close-btn" @click="closeCollectionModal">
+            <text class="resume-close-text">✕</text>
+          </view>
+
+          <!-- Tab A：房产 -->
+          <view v-if="colTab == 'property'" class="col-panel">
+            <view class="prop-summary-box">
+              <text class="prop-sum-big">🏗️ 已盖 {{ summary.builtFloors }} 层 · 资产 {{ totalAssetText }}</text>
+              <text class="prop-sum-sub">每破一层新纪录自动解锁 1 个新砖块 + 1 个壁纸碎片</text>
+            </view>
+
+            <view class="col-deed-preview">
+              <text class="col-deed-head">🏛️ {{ summary.builtFloors > 0 ? '当前最高房产证' : '下一本待领房产证' }}</text>
+              <text class="col-deed-addr">{{ latestDeed.fullAddress }}</text>
+              <text class="col-deed-meta">{{ latestDeed.layout }} · 估值 {{ latestDeed.valueText }}</text>
+            </view>
+
+            <view class="col-btn-row">
+              <view class="col-action-btn" @click="goRecordsFromModal('deeds')">
+                <text class="col-action-text">🏛️ 全部房产证</text>
+              </view>
+              <view class="col-btn-gap"></view>
+              <view class="col-action-btn col-action-pink" @click="goRecordsFromModal('praises')">
+                <text class="col-action-text-white">💌 夸夸纪念册</text>
+              </view>
+            </view>
+          </view>
+
+          <!-- Tab B：砖块（图2 / 4 / 5 / 6：槽位更换 + 一键恢复默认 + 60种图鉴） -->
+          <view v-else-if="colTab == 'bricks'" class="col-panel">
+            <!-- 子模式 1：正在为某个槽位挑选替换砖块 或 浏览完整 60 种图鉴 -->
+            <view v-if="showBrickCatalogView" class="catalog-view">
+              <view class="catalog-header">
+                <text class="catalog-title">{{ replacingSlotIndex >= 0 ? `为第 ${replacingSlotIndex + 1} 格选择新砖块` : `砖块图鉴 (${collection.unlockedBrickIds.length}/${allBricksCount})` }}</text>
+                <view class="catalog-back-btn" @click="exitBrickCatalog">
+                  <text class="catalog-back-text">返回</text>
+                </view>
+              </view>
+
+              <scroll-view class="catalog-scroll" scroll-y="true">
+                <view class="catalog-grid">
+                  <view
+                    v-for="bk in allBrickCatalog"
+                    :key="bk.id"
+                    class="cat-brick-item"
+                    :class="isBrickUnlocked(bk.id) ? '' : 'cat-brick-locked'"
+                    :style="{ backgroundColor: isBrickUnlocked(bk.id) ? bk.bg : '#E2E8F0' }"
+                    @click="onTapCatalogBrick(bk)"
+                  >
+                    <text class="cat-brick-emoji">{{ isBrickUnlocked(bk.id) ? bk.icon : '🔒' }}</text>
+                    <text class="cat-brick-name">{{ isBrickUnlocked(bk.id) ? bk.name : '破纪录解锁' }}</text>
+                  </view>
+                </view>
+              </scroll-view>
+            </view>
+
+            <!-- 子模式 2：当前棋盘 24 个槽位分页展示（每页 12 个，带「更换」按钮） -->
+            <view v-else class="slots-view">
+              <view class="brick-slot-grid">
+                <view
+                  v-for="slotItem in pagedBrickSlots"
+                  :key="slotItem.slotIndex"
+                  class="slot-card-wrap"
+                >
+                  <view
+                    class="slot-tile-box"
+                    :style="{ backgroundColor: slotItem.brick.bg, borderBottomColor: slotItem.brick.border }"
+                  >
+                    <text class="slot-tile-emoji">{{ slotItem.brick.icon }}</text>
+                  </view>
+                  <view class="slot-replace-btn" @click="openReplacePicker(slotItem.slotIndex)">
+                    <text class="slot-replace-text">更换</text>
+                  </view>
+                </view>
+              </view>
+
+              <!-- 勾选：在盖楼模式中使用设置的砖块 -->
+              <view class="custom-check-row" @click="onToggleCustomInTower">
+                <view class="check-box" :class="collection.useCustomInTower ? 'check-box-on' : ''">
+                  <text class="check-mark">{{ collection.useCustomInTower ? '✓' : '' }}</text>
+                </view>
+                <text class="custom-check-text">在盖楼模式中使用设置的砖块</text>
+              </view>
+
+              <!-- 分页器 -->
+              <view class="pager-row">
+                <view class="pager-arrow" @click="prevBrickPage">
+                  <text class="pager-arrow-text">◀</text>
+                </view>
+                <view class="pager-box">
+                  <text class="pager-num">{{ brickPage }} / 2</text>
+                </view>
+                <view class="pager-arrow" @click="nextBrickPage">
+                  <text class="pager-arrow-text">▶</text>
+                </view>
+              </view>
+
+              <!-- 已收集砖块黑底条 -->
+              <view class="collected-pill">
+                <text class="collected-pill-text">已收集砖块：{{ collection.unlockedBrickIds.length }} / {{ allBricksCount }}</text>
+              </view>
+
+              <!-- 底部双按钮：恢复默认 + 图鉴 -->
+              <view class="col-btn-row">
+                <view class="col-action-btn" @click="onResetDefaultBricks">
+                  <text class="col-action-text">恢复默认</text>
+                </view>
+                <view class="col-btn-gap"></view>
+                <view class="col-action-btn" @click="openFullCatalog">
+                  <text class="col-action-text">图鉴</text>
+                </view>
+              </view>
+            </view>
+          </view>
+
+          <!-- Tab C：壁纸（图3：2x2 椭圆画框 + 9碎片兑换 + 分页） -->
+          <view v-else class="col-panel">
+            <view class="frag-banner">
+              <text class="frag-banner-text">🧩 当前壁纸碎片：{{ collection.wallpaperFragments }} 个（9个可兑完整壁纸）</text>
+            </view>
+
+            <view class="wp-grid">
+              <view
+                v-for="wp in pagedWallpapers"
+                :key="wp.id"
+                class="wp-card"
+                :class="collection.activeWallpaperId == wp.id ? 'wp-card-active' : ''"
+                @click="onTapWallpaper(wp)"
+              >
+                <view class="wp-title-pill">
+                  <text class="wp-title-text">{{ wp.name }}</text>
+                </view>
+                <view class="wp-oval-frame" :style="{ backgroundColor: wp.pageBg }">
+                  <text class="wp-oval-emoji">{{ wp.previewEmoji }}</text>
+                </view>
+                <view v-if="isWallpaperUnlocked(wp.id)" class="wp-status-pill" :class="collection.activeWallpaperId == wp.id ? 'wp-status-using' : ''">
+                  <text class="wp-status-text">{{ collection.activeWallpaperId == wp.id ? '✅ 使用中' : '点击使用' }}</text>
+                </view>
+                <view v-else class="wp-frag-row">
+                  <view class="wp-frag-bar">
+                    <text class="wp-frag-text">{{ getWpLitCount(wp.id) }}/9</text>
+                  </view>
+                  <text class="wp-gift-icon">🎁</text>
+                </view>
+              </view>
+            </view>
+
+            <view class="pager-row">
+              <view class="pager-arrow" @click="prevWpPage">
+                <text class="pager-arrow-text">◀</text>
+              </view>
+              <view class="pager-box">
+                <text class="pager-num">{{ wpPage }} / 2</text>
+              </view>
+              <view class="pager-arrow" @click="nextWpPage">
+                <text class="pager-arrow-text">▶</text>
+              </view>
+            </view>
+
+            <view class="col-confirm-btn" @click="closeCollectionModal">
+              <text class="col-confirm-text">确定</text>
+            </view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 🧩 图2 同款：壁纸 3×3 九宫格碎片收集详情弹窗 -->
+    <view v-if="inspectingWallpaper != null" class="modal-mask" @click="closeWallpaperDetail">
+      <view class="wp-detail-modal" @click.stop>
+        <view class="wp-detail-top-pill">
+          <text class="wp-detail-top-text">{{ inspectingWallpaper.name }}</text>
+        </view>
+        <view class="resume-close-btn" @click="closeWallpaperDetail">
+          <text class="resume-close-text">✕</text>
+        </view>
+
+        <!-- 顶部进度条：集齐可获得 X/9 🎁 -->
+        <view class="wp-progress-panel">
+          <view class="wp-progress-left">
+            <view class="wp-red-ribbon">
+              <text class="wp-red-ribbon-text">集齐可获得</text>
+            </view>
+            <view class="wp-bar-track">
+              <view
+                class="wp-bar-fill"
+                :style="{ width: Math.round((getWpLitCount(inspectingWallpaper.id) / 9) * 100) + '%' }"
+              ></view>
+              <text class="wp-bar-label">{{ getWpLitCount(inspectingWallpaper.id) }}/9</text>
+            </view>
+          </view>
+          <text class="wp-big-gift">🎁</text>
+        </view>
+
+        <!-- 3x3 拼图碎片九宫格 -->
+        <view class="wp-puzzle-grid">
+          <view
+            v-for="idx in 9"
+            :key="idx"
+            class="wp-puzzle-cell"
+            :class="isWpPieceLit(inspectingWallpaper.id, idx - 1) ? 'wp-puzzle-lit' : ''"
+            :style="{ backgroundColor: isWpPieceLit(inspectingWallpaper.id, idx - 1) ? inspectingWallpaper.pageBg : '#D1D5DB' }"
+            @click="onTapPuzzlePiece(inspectingWallpaper, idx - 1)"
+          >
+            <text v-if="isWpPieceLit(inspectingWallpaper.id, idx - 1)" class="wp-piece-icon">{{ inspectingWallpaper.pieceIcons[idx - 1] }}</text>
+            <text v-else class="wp-piece-q">?</text>
+          </view>
+        </view>
+
+        <!-- 底部操作按钮 -->
+        <view
+          v-if="isWallpaperUnlocked(inspectingWallpaper.id)"
+          class="wp-detail-btn"
+          :class="collection.activeWallpaperId == inspectingWallpaper.id ? 'wp-detail-btn-done' : 'wp-detail-btn-use'"
+          @click="onUseInspectedWallpaper(inspectingWallpaper)"
+        >
+          <text class="wp-detail-btn-text">{{ collection.activeWallpaperId == inspectingWallpaper.id ? '✅ 当前棋盘正在使用此壁纸' : '✨ 立即替换棋盘背景' }}</text>
+        </view>
+        <view
+          v-else-if="collection.wallpaperFragments > 0"
+          class="wp-detail-btn wp-detail-btn-use"
+          @click="onAutoLightNextPiece(inspectingWallpaper)"
+        >
+          <text class="wp-detail-btn-text">🧩 放入 1 个碎片点亮拼图（剩余 {{ collection.wallpaperFragments }} 个）</text>
+        </view>
+        <view v-else class="wp-detail-tip-box">
+          <text class="wp-detail-tip-text">每突破 1 个新层数纪录即可获得 1 个碎片，集齐 9 个自动解锁壁纸！</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- ⚙️ 设置弹窗 -->
     <view v-if="showThemeModal" class="modal-mask" @click="showThemeModal = false">
       <view class="resume-modal-3d" @click.stop>
         <view class="resume-top-pill">
@@ -237,7 +498,21 @@
 import { ref, computed } from 'vue'
 import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
 import { BRICK_THEMES, BrickTheme, getSavedThemeId, saveThemeId } from '../../utils/themes.uts'
-import { formatAssetValue, getPropertyDeedForLevel } from '../../utils/real-estate.uts'
+import { PropertyDeed, formatAssetValue, getPropertyDeedForLevel } from '../../utils/real-estate.uts'
+import {
+  BrickStyleItem,
+  WallpaperItem,
+  CollectionState,
+  ALL_BRICK_CATALOG,
+  WALLPAPER_CATALOG,
+  loadCollectionState,
+  saveCollectionState,
+  getBrickById,
+  replaceBrickSlot,
+  resetBrickSlotsToDefault,
+  toggleUseCustomBricks,
+  selectActiveWallpaper
+} from '../../utils/collection.uts'
 import {
   PlayerSummary,
   buildLocalSummary,
@@ -317,10 +592,54 @@ let cityWaveTimerId : number = 0
 const focusedBuildingId = ref<string>('')
 const ownerCardVisible = ref<boolean>(false)
 
-// 图3 继续挑战弹窗 & 设置弹窗
+// 图3 继续挑战弹窗 & 设置弹窗 & 收藏三标签弹窗
 const showResumeModal = ref<boolean>(false)
 const pendingStartMode = ref<string>('free')
 const showThemeModal = ref<boolean>(false)
+
+const showCollectionModal = ref<boolean>(false)
+const colTab = ref<string>('bricks')
+const collection = ref<CollectionState>(loadCollectionState())
+const brickPage = ref<number>(1)
+const wpPage = ref<number>(1)
+const showBrickCatalogView = ref<boolean>(false)
+const replacingSlotIndex = ref<number>(-1)
+const allBrickCatalog = ref<BrickStyleItem[]>(ALL_BRICK_CATALOG)
+const allBricksCount = ALL_BRICK_CATALOG.length
+const inspectingWallpaper = ref<WallpaperItem | null>(null)
+
+type SlotDisplayItem = {
+  slotIndex : number
+  brick : BrickStyleItem
+}
+
+const latestDeed = computed<PropertyDeed>(() : PropertyDeed => {
+  return getPropertyDeedForLevel(Math.max(1, summary.value.builtFloors))
+})
+
+const pagedBrickSlots = computed<SlotDisplayItem[]>(() : SlotDisplayItem[] => {
+  const list : SlotDisplayItem[] = []
+  const start = (brickPage.value - 1) * 12
+  const end = Math.min(24, start + 12)
+  for (let i = start; i < end; i++) {
+    const id = collection.value.activeSlots[i]
+    list.push({
+      slotIndex: i,
+      brick: getBrickById(id)
+    })
+  }
+  return list
+})
+
+const pagedWallpapers = computed<WallpaperItem[]>(() : WallpaperItem[] => {
+  const list : WallpaperItem[] = []
+  const start = (wpPage.value - 1) * 4
+  const end = Math.min(WALLPAPER_CATALOG.length, start + 4)
+  for (let i = start; i < end; i++) {
+    list.push(WALLPAPER_CATALOG[i])
+  }
+  return list
+})
 
 const totalAssetText = computed<string>(() : string => formatAssetValue(summary.value.totalAssetWan))
 
@@ -386,7 +705,13 @@ function getUnlockedAvatarCount(b : ProvinceBuilding) : number {
 function startCityWave() : void {
   stopCityWave()
   cityWaveTimerId = setInterval(() => {
-    if (focusedBuildingId.value.length == 0) {
+    if (
+      focusedBuildingId.value.length == 0 &&
+      !showCollectionModal.value &&
+      inspectingWallpaper.value == null &&
+      !showResumeModal.value &&
+      !showThemeModal.value
+    ) {
       cityWaveRow.value = (cityWaveRow.value + 1) % 9
     }
   }, 260)
@@ -492,6 +817,223 @@ function onToggleSound() : void {
   }
 }
 
+function openCollectionModal(tab : string) : void {
+  playSfx('tap')
+  collection.value = loadCollectionState()
+  colTab.value = tab
+  showBrickCatalogView.value = false
+  replacingSlotIndex.value = -1
+  showCollectionModal.value = true
+}
+
+function closeCollectionModal() : void {
+  playSfx('tap')
+  showCollectionModal.value = false
+  showBrickCatalogView.value = false
+  replacingSlotIndex.value = -1
+}
+
+function switchColTab(tab : string) : void {
+  playSfx('tap')
+  colTab.value = tab
+  showBrickCatalogView.value = false
+  replacingSlotIndex.value = -1
+}
+
+function isBrickUnlocked(id : string) : boolean {
+  return collection.value.unlockedBrickIds.indexOf(id) >= 0
+}
+
+function openReplacePicker(slotIndex : number) : void {
+  playSfx('tap')
+  replacingSlotIndex.value = slotIndex
+  showBrickCatalogView.value = true
+}
+
+function openFullCatalog() : void {
+  playSfx('tap')
+  replacingSlotIndex.value = -1
+  showBrickCatalogView.value = true
+}
+
+function exitBrickCatalog() : void {
+  playSfx('tap')
+  showBrickCatalogView.value = false
+  replacingSlotIndex.value = -1
+}
+
+function onTapCatalogBrick(bk : BrickStyleItem) : void {
+  if (!isBrickUnlocked(bk.id)) {
+    playSfx('bounce')
+    uni.showToast({
+      title: '刷新最高层数纪录即可解锁新砖块哦！',
+      icon: 'none'
+    })
+    return
+  }
+  if (replacingSlotIndex.value >= 0) {
+    playSfx('prop')
+    collection.value = replaceBrickSlot(replacingSlotIndex.value, bk.id)
+    showBrickCatalogView.value = false
+    replacingSlotIndex.value = -1
+    uni.showToast({
+      title: `已更换为【${bk.icon} ${bk.name}】`,
+      icon: 'none'
+    })
+  } else {
+    playSfx('tap')
+    uni.showToast({
+      title: `${bk.icon} ${bk.name}（已收集，点槽位“更换”即可装备）`,
+      icon: 'none'
+    })
+  }
+}
+
+function onToggleCustomInTower() : void {
+  playSfx('tap')
+  collection.value = toggleUseCustomBricks()
+}
+
+function onResetDefaultBricks() : void {
+  playSfx('prop')
+  collection.value = resetBrickSlotsToDefault()
+  uni.showToast({
+    title: '已一键恢复全部默认砖块 ✨',
+    icon: 'none'
+  })
+}
+
+function prevBrickPage() : void {
+  playSfx('tap')
+  brickPage.value = brickPage.value <= 1 ? 2 : 1
+}
+
+function nextBrickPage() : void {
+  playSfx('tap')
+  brickPage.value = brickPage.value >= 2 ? 1 : 2
+}
+
+function isWallpaperUnlocked(id : string) : boolean {
+  return collection.value.unlockedWallpaperIds.indexOf(id) >= 0
+}
+
+function isWpPieceLit(id : string, slotIdx : number) : boolean {
+  if (isWallpaperUnlocked(id)) {
+    return true
+  }
+  const pieces = collection.value.wallpaperPieces
+  return pieces != null && pieces.indexOf(`${id}_${slotIdx}`) >= 0
+}
+
+function getWpLitCount(id : string) : number {
+  if (isWallpaperUnlocked(id)) {
+    return 9
+  }
+  const pieces = collection.value.wallpaperPieces
+  if (pieces == null) return 0
+  let count = 0
+  for (let i = 0; i < 9; i++) {
+    if (pieces.indexOf(`${id}_${i}`) >= 0) {
+      count++
+    }
+  }
+  return count
+}
+
+function onTapWallpaper(wp : WallpaperItem) : void {
+  playSfx('tap')
+  inspectingWallpaper.value = wp
+}
+
+function closeWallpaperDetail() : void {
+  playSfx('tap')
+  inspectingWallpaper.value = null
+}
+
+function onTapPuzzlePiece(wp : WallpaperItem, slotIdx : number) : void {
+  if (isWpPieceLit(wp.id, slotIdx)) {
+    playSfx('tap')
+    return
+  }
+  if (collection.value.wallpaperFragments <= 0) {
+    playSfx('bounce')
+    uni.showToast({
+      title: '暂无可用碎片，刷新最高层数纪录即可获得哦！',
+      icon: 'none'
+    })
+    return
+  }
+  const nextState = loadCollectionState()
+  const key = `${wp.id}_${slotIdx}`
+  if (nextState.wallpaperPieces.indexOf(key) < 0) {
+    nextState.wallpaperFragments = Math.max(0, nextState.wallpaperFragments - 1)
+    nextState.wallpaperPieces.push(key)
+  }
+
+  let litNow = 0
+  for (let i = 0; i < 9; i++) {
+    if (nextState.wallpaperPieces.indexOf(`${wp.id}_${i}`) >= 0) {
+      litNow++
+    }
+  }
+
+  const justUnlocked = litNow >= 9 && nextState.unlockedWallpaperIds.indexOf(wp.id) < 0
+  if (justUnlocked) {
+    nextState.unlockedWallpaperIds.push(wp.id)
+    nextState.activeWallpaperId = wp.id
+  }
+
+  saveCollectionState(nextState)
+  collection.value = nextState
+
+  if (justUnlocked) {
+    playSfx('win')
+    uni.showToast({
+      title: `🎉 集齐 9/9！已解锁并启用【${wp.name}】`,
+      icon: 'none'
+    })
+  } else {
+    playSfx('prop')
+    uni.showToast({
+      title: `✨ 点亮第 ${slotIdx + 1} 块碎片！（${litNow}/9）`,
+      icon: 'none'
+    })
+  }
+}
+
+function onAutoLightNextPiece(wp : WallpaperItem) : void {
+  for (let i = 0; i < 9; i++) {
+    if (!isWpPieceLit(wp.id, i)) {
+      onTapPuzzlePiece(wp, i)
+      return
+    }
+  }
+}
+
+function onUseInspectedWallpaper(wp : WallpaperItem) : void {
+  playSfx('prop')
+  collection.value = selectActiveWallpaper(wp.id)
+  uni.showToast({
+    title: `已切换棋盘壁纸：${wp.name} ✨`,
+    icon: 'none'
+  })
+}
+
+function prevWpPage() : void {
+  playSfx('tap')
+  wpPage.value = wpPage.value <= 1 ? 2 : 1
+}
+
+function nextWpPage() : void {
+  playSfx('tap')
+  wpPage.value = wpPage.value >= 2 ? 1 : 2
+}
+
+function goRecordsFromModal(tab : string) : void {
+  showCollectionModal.value = false
+  goRecords(tab)
+}
+
 function goRecords(tab : string) : void {
   playSfx('tap')
   uni.navigateTo({
@@ -525,6 +1067,7 @@ initWindowMetrics()
 onShow(() => {
   selectedThemeId.value = getSavedThemeId()
   soundMuted.value = isSoundMuted()
+  collection.value = loadCollectionState()
   refreshData()
   startCityWave()
 })
@@ -1324,5 +1867,698 @@ onUnload(() => {
   font-size: 13px;
   font-weight: bold;
   color: #1A1A1A;
+}
+
+/* ⭐ 图2 & 图3 三标签收藏弹窗 */
+.col-modal-shell {
+  width: 100%;
+  align-items: center;
+}
+
+.col-tabs-row {
+  flex-direction: row;
+  justify-content: center;
+  width: 92%;
+  margin-bottom: -3px;
+  z-index: 5;
+}
+
+.col-tab {
+  flex: 1;
+  background-color: #E2E8F0;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin-left: 4px;
+  margin-right: 4px;
+  border-top-left-radius: 12px;
+  border-top-right-radius: 12px;
+  border-width: 3px;
+  border-bottom-width: 0px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+}
+
+.col-tab-active {
+  background-color: #FFFFFF;
+  padding-top: 10px;
+}
+
+.col-tab-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.col-body-card {
+  width: 100%;
+  position: relative;
+  background-color: #FFFFFF;
+  border-radius: 18px;
+  padding: 14px;
+  padding-top: 32px;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.col-close-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.col-panel {
+  width: 100%;
+  align-items: center;
+}
+
+.prop-summary-box {
+  width: 100%;
+  background-color: #FEF9C3;
+  border-radius: 12px;
+  padding: 12px;
+  margin-top: 10px;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+}
+
+.prop-sum-big {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 4px;
+}
+
+.prop-sum-sub {
+  font-size: 11px;
+  color: #854D0E;
+}
+
+.col-deed-preview {
+  width: 100%;
+  background-color: #B91C1C;
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 14px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.col-deed-head {
+  font-size: 13px;
+  font-weight: bold;
+  color: #FDE68A;
+  margin-bottom: 4px;
+}
+
+.col-deed-addr {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+  margin-bottom: 4px;
+}
+
+.col-deed-meta {
+  font-size: 12px;
+  color: #FED7AA;
+}
+
+.brick-slot-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 10px;
+  margin-bottom: 8px;
+}
+
+.slot-card-wrap {
+  width: 23%;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.slot-tile-box {
+  width: 56px;
+  height: 52px;
+  border-radius: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.slot-tile-emoji {
+  font-size: 26px;
+}
+
+.slot-replace-btn {
+  background-color: #FFFFFF;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.slot-replace-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.custom-check-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.check-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  background-color: #FFFFFF;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+}
+
+.check-box-on {
+  background-color: #22C55E;
+}
+
+.check-mark {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.custom-check-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.pager-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.pager-arrow {
+  width: 34px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+}
+
+.pager-arrow-text {
+  font-size: 18px;
+  color: #1A1A1A;
+}
+
+.pager-box {
+  background-color: #E2E8F0;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 22px;
+  padding-right: 22px;
+  border-radius: 8px;
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.pager-num {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.collected-pill {
+  background-color: #1A1A1A;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-radius: 8px;
+  margin-bottom: 10px;
+}
+
+.collected-pill-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.col-btn-row {
+  width: 100%;
+  flex-direction: row;
+}
+
+.col-action-btn {
+  flex: 1;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.col-action-pink {
+  background-color: #F43F5E;
+}
+
+.col-btn-gap {
+  width: 10px;
+}
+
+.col-action-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.col-action-text-white {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.catalog-view {
+  width: 100%;
+}
+
+.catalog-header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  margin-bottom: 8px;
+  padding-right: 30px;
+}
+
+.catalog-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.catalog-back-btn {
+  background-color: #FEF08A;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.catalog-back-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.catalog-scroll {
+  height: 310px;
+  width: 100%;
+}
+
+.catalog-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+
+.cat-brick-item {
+  width: 23%;
+  border-radius: 10px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-bottom: 8px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.cat-brick-locked {
+  opacity: 0.65;
+}
+
+.cat-brick-emoji {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.cat-brick-name {
+  font-size: 9px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+/* 壁纸 Tab */
+.frag-banner {
+  background-color: #FEF9C3;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #CA8A04;
+  margin-top: 10px;
+  margin-bottom: 10px;
+}
+
+.frag-banner-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #854D0E;
+}
+
+.wp-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.wp-card {
+  width: 48%;
+  background-color: #FFFFFF;
+  border-radius: 14px;
+  padding: 8px;
+  margin-bottom: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.wp-card-active {
+  background-color: #FEF9C3;
+  border-color: #EA580C;
+}
+
+.wp-title-pill {
+  background-color: #1A1A1A;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 6px;
+  margin-bottom: 6px;
+}
+
+.wp-title-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.wp-oval-frame {
+  width: 74px;
+  height: 82px;
+  border-radius: 40px;
+  border-width: 4px;
+  border-style: solid;
+  border-color: #B47B48;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.wp-oval-emoji {
+  font-size: 26px;
+}
+
+.wp-status-pill {
+  background-color: #E2E8F0;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 99px;
+}
+
+.wp-status-using {
+  background-color: #22C55E;
+}
+
+.wp-status-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.wp-frag-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.wp-frag-bar {
+  background-color: #1A1A1A;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 6px;
+  margin-right: 4px;
+}
+
+.wp-frag-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.wp-gift-icon {
+  font-size: 16px;
+}
+
+.col-confirm-btn {
+  width: 60%;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.col-confirm-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+/* 图2 同款：壁纸 3x3 碎片收集详情弹窗 */
+.wp-detail-modal {
+  width: 100%;
+  position: relative;
+  background-color: #FFFFFF;
+  border-radius: 20px;
+  padding: 18px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.wp-detail-top-pill {
+  background-color: #1A1A1A;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 22px;
+  padding-right: 22px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+
+.wp-detail-top-text {
+  font-size: 17px;
+  font-weight: bold;
+  color: #FDE047;
+}
+
+.wp-progress-panel {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  background-color: #E5E7EB;
+  border-radius: 12px;
+  padding: 10px;
+  margin-bottom: 14px;
+}
+
+.wp-progress-left {
+  flex: 1;
+  margin-right: 10px;
+}
+
+.wp-red-ribbon {
+  align-self: flex-start;
+  background-color: #EF4444;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 4px;
+  margin-bottom: 6px;
+}
+
+.wp-red-ribbon-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.wp-bar-track {
+  width: 100%;
+  height: 18px;
+  position: relative;
+  background-color: #374151;
+  border-radius: 9px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.wp-bar-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background-color: #22C55E;
+}
+
+.wp-bar-label {
+  font-size: 11px;
+  font-weight: bold;
+  color: #FFFFFF;
+  z-index: 2;
+}
+
+.wp-big-gift {
+  font-size: 36px;
+}
+
+.wp-puzzle-grid {
+  width: 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.wp-puzzle-cell {
+  width: 30.5%;
+  height: 82px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  align-items: center;
+  justify-content: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.wp-puzzle-lit {
+  border-color: #1A1A1A;
+}
+
+.wp-piece-icon {
+  font-size: 34px;
+}
+
+.wp-piece-q {
+  font-size: 32px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.wp-detail-btn {
+  width: 100%;
+  border-radius: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.wp-detail-btn-use {
+  background-color: #22C55E;
+}
+
+.wp-detail-btn-done {
+  background-color: #FEF08A;
+}
+
+.wp-detail-btn-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.wp-detail-tip-box {
+  width: 100%;
+  background-color: #FEF9C3;
+  border-radius: 10px;
+  padding: 8px;
+  align-items: center;
+}
+
+.wp-detail-tip-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #854D0E;
+  text-align: center;
 }
 </style>
