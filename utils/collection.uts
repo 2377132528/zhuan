@@ -1,0 +1,543 @@
+/**
+ * 周宝的砖块图鉴（60种可爱样式）& 壁纸图鉴（8套壁纸，9碎片兑换）系统
+ */
+
+export type BrickStyleItem = {
+  id : string
+  name : string
+  icon : string
+  bg : string
+  border : string
+  isDefault : boolean
+}
+
+export type WallpaperItem = {
+  id : string
+  name : string
+  previewEmoji : string
+  pieceIcons : string[] // 9 个九宫格主题拼图碎片图标
+  pageBg : string
+  boardFrameBg : string
+  boardStageBg : string
+  slotBg : string
+  accentBg : string
+  isDefault : boolean
+}
+
+export type CollectionState = {
+  maxRecordFloor : number
+  unlockedBrickIds : string[]
+  activeSlots : string[] // 24 个棋盘槽位各自使用的砖块 id
+  useCustomInTower : boolean
+  wallpaperFragments : number
+  wallpaperPieces : string[] // 已点亮的九宫格碎片键，如 "wp_school_0"
+  unlockedWallpaperIds : string[]
+  activeWallpaperId : string
+}
+
+export type RecordRewardResult = {
+  isNewRecord : boolean
+  newRecordFloor : number
+  unlockedBrick : BrickStyleItem | null
+  gainedFragments : number
+  totalFragments : number
+}
+
+// 24 种默认基础砖块（参考官方图4、图5、图6：田园蔬果、农场、咖啡甜品风）
+const DEFAULT_BRICKS : BrickStyleItem[] = [
+  { id: 'b01', name: '青青草', icon: '🌿', bg: '#ECFCCB', border: '#84CC16', isDefault: true },
+  { id: 'b02', name: '胡萝卜', icon: '🥕', bg: '#FFEDD5', border: '#FB923C', isDefault: true },
+  { id: 'b03', name: '甜玉米', icon: '🌽', bg: '#FEF9C3', border: '#EAB308', isDefault: true },
+  { id: 'b04', name: '小树桩', icon: '🪵', bg: '#F5E6D3', border: '#B47B48', isDefault: true },
+  { id: 'b05', name: '大白菜', icon: '🥬', bg: '#DCFCE7', border: '#4ADE80', isDefault: true },
+  { id: 'b06', name: '毛线球', icon: '🧶', bg: '#FCE7F3', border: '#F472B6', isDefault: true },
+  { id: 'b07', name: '金铃铛', icon: '🔔', bg: '#FEF3C7', border: '#F59E0B', isDefault: true },
+  { id: 'b08', name: '小篝火', icon: '🔥', bg: '#FEE2E2', border: '#EF4444', isDefault: true },
+  { id: 'b09', name: '红番茄', icon: '🍅', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
+  { id: 'b10', name: '绿豌豆', icon: '🫛', bg: '#E7F9D7', border: '#65A30D', isDefault: true },
+  { id: 'b11', name: '紫茄子', icon: '🍆', bg: '#F3E8FF', border: '#A855F7', isDefault: true },
+  { id: 'b12', name: '黄彩椒', icon: '🫑', bg: '#FEF08A', border: '#CA8A04', isDefault: true },
+  { id: 'b13', name: '烤香肠', icon: '🌭', bg: '#FFEDD5', border: '#EA580C', isDefault: true },
+  { id: 'b14', name: '大鸡腿', icon: '🍗', bg: '#FEF3C7', border: '#D97706', isDefault: true },
+  { id: 'b15', name: '红辣椒', icon: '🌶️', bg: '#FEE2E2', border: '#DC2626', isDefault: true },
+  { id: 'b16', name: '西兰花', icon: '🥦', bg: '#D1FAE5', border: '#10B981', isDefault: true },
+  { id: 'b17', name: '白蘑菇', icon: '🍄', bg: '#FFF1F2', border: '#FB7185', isDefault: true },
+  { id: 'b18', name: '小南瓜', icon: '🎃', bg: '#FFEDD5', border: '#F97316', isDefault: true },
+  { id: 'b19', name: '热咖啡', icon: '☕', bg: '#EFE6DD', border: '#8D6E63', isDefault: true },
+  { id: 'b20', name: '小蛋糕', icon: '🍰', bg: '#FFE4EC', border: '#EC4899', isDefault: true },
+  { id: 'b21', name: '甜甜圈', icon: '🍩', bg: '#FCE7F3', border: '#DB2777', isDefault: true },
+  { id: 'b22', name: '小曲奇', icon: '🍪', bg: '#FDE68A', border: '#B45309', isDefault: true },
+  { id: 'b23', name: '牛奶盒', icon: '🥛', bg: '#E0F2FE', border: '#38BDF8', isDefault: true },
+  { id: 'b24', name: '珍珠奶茶', icon: '🧋', bg: '#F5E8D7', border: '#A16207', isDefault: true }
+]
+
+// 76 种可解锁限定可爱砖块（加上 24 种默认 = 100 种完整砖块图鉴！）
+const UNLOCKABLE_BRICKS : BrickStyleItem[] = [
+  // 水果乐园
+  { id: 'u01', name: '甜草莓', icon: '🍓', bg: '#FFE4E8', border: '#FB7185', isDefault: false },
+  { id: 'u02', name: '水蜜桃', icon: '🍑', bg: '#FFEFE5', border: '#FDBA74', isDefault: false },
+  { id: 'u03', name: '小樱桃', icon: '🍒', bg: '#FFE4E6', border: '#E11D48', isDefault: false },
+  { id: 'u04', name: '冰西瓜', icon: '🍉', bg: '#DCFCE7', border: '#22C55E', isDefault: false },
+  { id: 'u05', name: '金菠萝', icon: '🍍', bg: '#FEF9C3', border: '#EAB308', isDefault: false },
+  { id: 'u06', name: '猕猴桃', icon: '🥝', bg: '#ECFCCB', border: '#65A30D', isDefault: false },
+  { id: 'u07', name: '小柠檬', icon: '🍋', bg: '#FEFCE8', border: '#FACC15', isDefault: false },
+  { id: 'u08', name: '紫葡萄', icon: '🍇', bg: '#F3E8FF', border: '#9333EA', isDefault: false },
+  { id: 'u09', name: '小蓝莓', icon: '🫐', bg: '#E0E7FF', border: '#4F46E5', isDefault: false },
+  { id: 'u10', name: '甜芒果', icon: '🥭', bg: '#FFEDD5', border: '#F97316', isDefault: false },
+  { id: 'u11', name: '青椰子', icon: '🥥', bg: '#F5F5F4', border: '#A8A29E', isDefault: false },
+  { id: 'u12', name: '红苹果', icon: '🍎', bg: '#FEE2E2', border: '#EF4444', isDefault: false },
+  { id: 'u13', name: '甜香蕉', icon: '🍌', bg: '#FEF9C3', border: '#CA8A04', isDefault: false },
+  { id: 'u14', name: '脆香梨', icon: '🍐', bg: '#ECFCCB', border: '#84CC16', isDefault: false },
+  { id: 'u15', name: '哈密瓜', icon: '🍈', bg: '#D1FAE5', border: '#34D399', isDefault: false },
+  { id: 'u16', name: '牛油果', icon: '🥑', bg: '#DCFCE7', border: '#16A34A', isDefault: false },
+
+  // 烘焙美食下午茶
+  { id: 'u17', name: '牛角包', icon: '🥐', bg: '#FEF3C7', border: '#D97706', isDefault: false },
+  { id: 'u18', name: '纸杯糕', icon: '🧁', bg: '#FCE7F3', border: '#EC4899', isDefault: false },
+  { id: 'u19', name: '焦糖布丁', icon: '🍮', bg: '#FEF3C7', border: '#F59E0B', isDefault: false },
+  { id: 'u20', name: '三色团子', icon: '🍡', bg: '#FDF2F8', border: '#F472B6', isDefault: false },
+  { id: 'u21', name: '甜筒冰', icon: '🍦', bg: '#E0F2FE', border: '#38BDF8', isDefault: false },
+  { id: 'u22', name: '华夫饼', icon: '🧇', bg: '#FFEDD5', border: '#EA580C', isDefault: false },
+  { id: 'u23', name: '蝴蝶包', icon: '🥨', bg: '#F5E6D3', border: '#A16207', isDefault: false },
+  { id: 'u24', name: '抹茶碗', icon: '🍵', bg: '#DCFCE7', border: '#16A34A', isDefault: false },
+  { id: 'u25', name: '小茶壶', icon: '🫖', bg: '#E0F2FE', border: '#0284C7', isDefault: false },
+  { id: 'u26', name: '蜂蜜罐', icon: '🍯', bg: '#FEF3C7', border: '#D97706', isDefault: false },
+  { id: 'u27', name: '松饼塔', icon: '🥞', bg: '#FFEDD5', border: '#F59E0B', isDefault: false },
+  { id: 'u28', name: '棒棒糖', icon: '🍭', bg: '#FCE7F3', border: '#EC4899', isDefault: false },
+  { id: 'u29', name: '水果糖', icon: '🍬', bg: '#E0F2FE', border: '#38BDF8', isDefault: false },
+  { id: 'u30', name: '巧克力', icon: '🍫', bg: '#F5E6D3', border: '#78350F', isDefault: false },
+  { id: 'u31', name: '草莓刨冰', icon: '🍧', bg: '#FFE4E6', border: '#FB7185', isDefault: false },
+  { id: 'u32', name: '小月饼', icon: '🥮', bg: '#FEF3C7', border: '#B45309', isDefault: false },
+  { id: 'u33', name: '白胖饺子', icon: '🥟', bg: '#F8FAFC', border: '#94A3B8', isDefault: false },
+  { id: 'u34', name: '三角饭团', icon: '🍙', bg: '#F1F5F9', border: '#475569', isDefault: false },
+  { id: 'u35', name: '三文鱼寿司', icon: '🍣', bg: '#FFEDD5', border: '#FB923C', isDefault: false },
+  { id: 'u36', name: '热拉面', icon: '🍜', bg: '#FEF9C3', border: '#EAB308', isDefault: false },
+  { id: 'u37', name: '小汉堡', icon: '🍔', bg: '#FFEDD5', border: '#D97706', isDefault: false },
+  { id: 'u38', name: '脆薯条', icon: '🍟', bg: '#FEF08A', border: '#EF4444', isDefault: false },
+  { id: 'u39', name: '芝士披萨', icon: '🍕', bg: '#FFEDD5', border: '#F97316', isDefault: false },
+  { id: 'u40', name: '爆米花', icon: '🍿', bg: '#FFE4E6', border: '#F43F5E', isDefault: false },
+
+  // 软萌动物园
+  { id: 'u41', name: '小橘猫', icon: '🐱', bg: '#FFEDD5', border: '#FB923C', isDefault: false },
+  { id: 'u42', name: '萌柴犬', icon: '🐶', bg: '#F5E8D7', border: '#B47B48', isDefault: false },
+  { id: 'u43', name: '垂耳兔', icon: '🐰', bg: '#FFEBF2', border: '#F472B6', isDefault: false },
+  { id: 'u44', name: '大熊猫', icon: '🐼', bg: '#F1F5F9', border: '#64748B', isDefault: false },
+  { id: 'u45', name: '小狐狸', icon: '🦊', bg: '#FFEDD5', border: '#EA580C', isDefault: false },
+  { id: 'u46', name: '树袋熊', icon: '🐨', bg: '#E2E8F0', border: '#475569', isDefault: false },
+  { id: 'u47', name: '小青蛙', icon: '🐸', bg: '#DCFCE7', border: '#22C55E', isDefault: false },
+  { id: 'u48', name: '小黄鸡', icon: '🐥', bg: '#FEF9C3', border: '#EAB308', isDefault: false },
+  { id: 'u49', name: '独角兽', icon: '🦄', bg: '#F3E8FF', border: '#A855F7', isDefault: false },
+  { id: 'u50', name: '蓝蝴蝶', icon: '🦋', bg: '#E0F2FE', border: '#3B82F6', isDefault: false },
+  { id: 'u51', name: '小蜜蜂', icon: '🐝', bg: '#FEF08A', border: '#CA8A04', isDefault: false },
+  { id: 'u52', name: '小章鱼', icon: '🐙', bg: '#FFE4E6', border: '#F43F5E', isDefault: false },
+  { id: 'u53', name: '小海豚', icon: '🐬', bg: '#E0F2FE', border: '#0284C7', isDefault: false },
+  { id: 'u54', name: '小企鹅', icon: '🐧', bg: '#F1F5F9', border: '#334155', isDefault: false },
+  { id: 'u55', name: '蓝鲸鱼', icon: '🐳', bg: '#CFFAFE', border: '#06B6D4', isDefault: false },
+  { id: 'u56', name: '小海龟', icon: '🐢', bg: '#DCFCE7', border: '#16A34A', isDefault: false },
+  { id: 'u57', name: '小绵羊', icon: '🐑', bg: '#F8FAFC', border: '#94A3B8', isDefault: false },
+  { id: 'u58', name: '小奶牛', icon: '🐮', bg: '#F1F5F9', border: '#64748B', isDefault: false },
+  { id: 'u59', name: '小粉猪', icon: '🐷', bg: '#FCE7F3', border: '#F472B6', isDefault: false },
+  { id: 'u60', name: '小刺猬', icon: '🦔', bg: '#F5E6D3', border: '#92400E', isDefault: false },
+  { id: 'u61', name: '小仓鼠', icon: '🐹', bg: '#FFEDD5', border: '#FDBA74', isDefault: false },
+  { id: 'u62', name: '火烈鸟', icon: '🦩', bg: '#FFE4EC', border: '#EC4899', isDefault: false },
+
+  // 少女心 & 幸运小物
+  { id: 'u63', name: '粉樱花', icon: '🌸', bg: '#FCE7F3', border: '#EC4899', isDefault: false },
+  { id: 'u64', name: '四叶草', icon: '🍀', bg: '#D1FAE5', border: '#10B981', isDefault: false },
+  { id: 'u65', name: '弯弯月', icon: '🌙', bg: '#E0E7FF', border: '#6366F1', isDefault: false },
+  { id: 'u66', name: '小星星', icon: '⭐', bg: '#FEF9C3', border: '#EAB308', isDefault: false },
+  { id: 'u67', name: '蓝宝石', icon: '💎', bg: '#CFFAFE', border: '#06B6D4', isDefault: false },
+  { id: 'u68', name: '周宝皇冠', icon: '👑', bg: '#FEF3C7', border: '#D97706', isDefault: false },
+  { id: 'u69', name: '蝴蝶结', icon: '🎀', bg: '#FFE4EC', border: '#F43F5E', isDefault: false },
+  { id: 'u70', name: '红气球', icon: '🎈', bg: '#FEE2E2', border: '#EF4444', isDefault: false },
+  { id: 'u71', name: '小礼盒', icon: '🎁', bg: '#F3E8FF', border: '#A855F7', isDefault: false },
+  { id: 'u72', name: '泰迪熊', icon: '🧸', bg: '#F5E6D3', border: '#B47B48', isDefault: false },
+  { id: 'u73', name: '小情书', icon: '💌', bg: '#FFE4E8', border: '#FB7185', isDefault: false },
+  { id: 'u74', name: '小彩虹', icon: '🌈', bg: '#E0F2FE', border: '#38BDF8', isDefault: false },
+  { id: 'u75', name: '向日葵', icon: '🌻', bg: '#FEF9C3', border: '#CA8A04', isDefault: false },
+  { id: 'u76', name: '水晶球', icon: '🔮', bg: '#EDE9FE', border: '#7C3AED', isDefault: false }
+]
+
+export const ALL_BRICK_CATALOG : BrickStyleItem[] = DEFAULT_BRICKS.concat(UNLOCKABLE_BRICKS)
+
+// 8 套壁纸图鉴（每套含 9 个专属九宫格拼图碎片，集齐 9 片即可兑换并替换棋盘背景）
+export const WALLPAPER_CATALOG : WallpaperItem[] = [
+  {
+    id: 'wp_grass',
+    name: '青草牧场（默认）',
+    previewEmoji: '🌿🐑',
+    pieceIcons: ['🌿', '🐑', '☁️', '🌼', '🏡', '☀️', '🦋', '🍀', '🌈'],
+    pageBg: '#4CD07E',
+    boardFrameBg: '#F5E6CA',
+    boardStageBg: '#D9C4A1',
+    slotBg: 'rgba(120, 92, 54, 0.16)',
+    accentBg: '#BBF7D0',
+    isDefault: true
+  },
+  {
+    id: 'wp_school',
+    name: '羊羊开学季',
+    previewEmoji: '🎒📚',
+    pieceIcons: ['🎒', '📚', '✏️', '📐', '🖍️', '🏫', '🚌', '🍎', '🐑'],
+    pageBg: '#F59E0B',
+    boardFrameBg: '#FEF3C7',
+    boardStageBg: '#E6CFA0',
+    slotBg: 'rgba(146, 64, 14, 0.14)',
+    accentBg: '#FDE68A',
+    isDefault: false
+  },
+  {
+    id: 'wp_office',
+    name: '羊羊职场日记',
+    previewEmoji: '💼🏙️',
+    pieceIcons: ['💼', '💻', '☕', '📱', '🏙️', '📊', '📝', '🏆', '🐑'],
+    pageBg: '#38BDF8',
+    boardFrameBg: '#E0F2FE',
+    boardStageBg: '#BAE6FD',
+    slotBg: 'rgba(3, 105, 161, 0.14)',
+    accentBg: '#7DD3FC',
+    isDefault: false
+  },
+  {
+    id: 'wp_summer',
+    name: '羊羊夏日乐',
+    previewEmoji: '🍦🌊',
+    pieceIcons: ['🍦', '🌊', '🏖️', '🕶️', '🍉', '🌴', '🐚', '⛱️', '🐑'],
+    pageBg: '#2DD4BF',
+    boardFrameBg: '#CCFBF1',
+    boardStageBg: '#99F6E4',
+    slotBg: 'rgba(15, 118, 110, 0.14)',
+    accentBg: '#5EEAD4',
+    isDefault: false
+  },
+  {
+    id: 'wp_berry',
+    name: '草莓甜品屋',
+    previewEmoji: '🍓🍰',
+    pieceIcons: ['🍓', '🍰', '🧁', '🍩', '🍮', '🧋', '🍭', '🎀', '💗'],
+    pageBg: '#F472B6',
+    boardFrameBg: '#FCE7F3',
+    boardStageBg: '#FBCFE8',
+    slotBg: 'rgba(190, 24, 93, 0.12)',
+    accentBg: '#F9A8D4',
+    isDefault: false
+  },
+  {
+    id: 'wp_starry',
+    name: '星空露营夜',
+    previewEmoji: '🌌⛺',
+    pieceIcons: ['🌌', '⛺', '🔥', '🌙', '⭐', '🔭', '🦉', '🎸', '✨'],
+    pageBg: '#312E81',
+    boardFrameBg: '#4338CA',
+    boardStageBg: '#1E1B4B',
+    slotBg: 'rgba(255, 255, 255, 0.08)',
+    accentBg: '#818CF8',
+    isDefault: false
+  },
+  {
+    id: 'wp_sakura',
+    name: '樱花温泉乡',
+    previewEmoji: '🌸♨️',
+    pieceIcons: ['🌸', '♨️', '🏮', '🍡', '🍵', '👘', '🦊', '🌙', '💕'],
+    pageBg: '#FB7185',
+    boardFrameBg: '#FFE4E6',
+    boardStageBg: '#FECDD3',
+    slotBg: 'rgba(159, 18, 57, 0.12)',
+    accentBg: '#FDA4AF',
+    isDefault: false
+  },
+  {
+    id: 'wp_palace',
+    name: '周宝黄金豪宅',
+    previewEmoji: '👑🏰',
+    pieceIcons: ['👑', '🏰', '💎', '🏛️', '🌹', '🥂', '🚗', '💌', '👸🏻'],
+    pageBg: '#991B1B',
+    boardFrameBg: '#FEF08A',
+    boardStageBg: '#FDE047',
+    slotBg: 'rgba(153, 27, 27, 0.12)',
+    accentBg: '#FACC15',
+    isDefault: false
+  }
+]
+
+const COLLECTION_STORAGE_KEY = 'zhoubao_collection_v2'
+
+export function getDefaultActiveSlotIds() : string[] {
+  const ids : string[] = []
+  for (let i = 0; i < DEFAULT_BRICKS.length; i++) {
+    ids.push(DEFAULT_BRICKS[i].id)
+  }
+  return ids
+}
+
+export function getBrickById(id : string) : BrickStyleItem {
+  for (let i = 0; i < ALL_BRICK_CATALOG.length; i++) {
+    if (ALL_BRICK_CATALOG[i].id == id) {
+      return ALL_BRICK_CATALOG[i]
+    }
+  }
+  return DEFAULT_BRICKS[0]
+}
+
+export function getWallpaperById(id : string) : WallpaperItem {
+  for (let i = 0; i < WALLPAPER_CATALOG.length; i++) {
+    if (WALLPAPER_CATALOG[i].id == id) {
+      return WALLPAPER_CATALOG[i]
+    }
+  }
+  return WALLPAPER_CATALOG[0]
+}
+
+export function loadCollectionState() : CollectionState {
+  const defaultIds = getDefaultActiveSlotIds()
+  try {
+    const raw = uni.getStorageSync(COLLECTION_STORAGE_KEY)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const obj = JSON.parse(raw as string) as UTSJSONObject
+      const unlockedBricks : string[] = []
+      const rawUnlocked = obj.getArray('unlockedBrickIds')
+      if (rawUnlocked != null) {
+        for (let i = 0; i < rawUnlocked.length; i++) {
+          unlockedBricks.push(String(rawUnlocked[i]))
+        }
+      }
+      // 确保 24 个默认砖块始终在已解锁列表里
+      for (let i = 0; i < defaultIds.length; i++) {
+        if (unlockedBricks.indexOf(defaultIds[i]) < 0) {
+          unlockedBricks.push(defaultIds[i])
+        }
+      }
+
+      const slots : string[] = []
+      const rawSlots = obj.getArray('activeSlots')
+      if (rawSlots != null && rawSlots.length >= 24) {
+        for (let i = 0; i < 24; i++) {
+          slots.push(String(rawSlots[i]))
+        }
+      } else {
+        for (let i = 0; i < defaultIds.length; i++) {
+          slots.push(defaultIds[i])
+        }
+      }
+
+      const unlockedWps : string[] = []
+      const rawWps = obj.getArray('unlockedWallpaperIds')
+      if (rawWps != null) {
+        for (let i = 0; i < rawWps.length; i++) {
+          unlockedWps.push(String(rawWps[i]))
+        }
+      }
+      if (unlockedWps.indexOf('wp_grass') < 0) {
+        unlockedWps.push('wp_grass')
+      }
+
+      const wpPieces : string[] = []
+      const rawPieces = obj.getArray('wallpaperPieces')
+      if (rawPieces != null) {
+        for (let i = 0; i < rawPieces.length; i++) {
+          wpPieces.push(String(rawPieces[i]))
+        }
+      }
+
+      return {
+        maxRecordFloor: obj.getNumber('maxRecordFloor') ?? 0,
+        unlockedBrickIds: unlockedBricks,
+        activeSlots: slots,
+        useCustomInTower: obj.getBoolean('useCustomInTower') ?? true,
+        wallpaperFragments: obj.getNumber('wallpaperFragments') ?? 0,
+        wallpaperPieces: wpPieces,
+        unlockedWallpaperIds: unlockedWps,
+        activeWallpaperId: obj.getString('activeWallpaperId') ?? 'wp_grass'
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+
+  return {
+    maxRecordFloor: 0,
+    unlockedBrickIds: getDefaultActiveSlotIds(),
+    activeSlots: getDefaultActiveSlotIds(),
+    useCustomInTower: true,
+    wallpaperFragments: 0,
+    wallpaperPieces: [],
+    unlockedWallpaperIds: ['wp_grass'],
+    activeWallpaperId: 'wp_grass'
+  }
+}
+
+export function saveCollectionState(state : CollectionState) : void {
+  try {
+    uni.setStorageSync(COLLECTION_STORAGE_KEY, JSON.stringify(state))
+  } catch (e) {
+    // ignore
+  }
+}
+
+/**
+ * 获取当前游戏棋盘实际使用的 24 个砖块样式数组
+ */
+export function getActiveBoardBricks(state : CollectionState) : BrickStyleItem[] {
+  const list : BrickStyleItem[] = []
+  const ids = state.useCustomInTower ? state.activeSlots : getDefaultActiveSlotIds()
+  for (let i = 0; i < ids.length; i++) {
+    list.push(getBrickById(ids[i]))
+  }
+  return list
+}
+
+/**
+ * 替换指定槽位（0..23）的砖块样式
+ */
+export function replaceBrickSlot(slotIndex : number, newBrickId : string) : CollectionState {
+  const state = loadCollectionState()
+  if (slotIndex >= 0 && slotIndex < state.activeSlots.length) {
+    state.activeSlots[slotIndex] = newBrickId
+    saveCollectionState(state)
+  }
+  return state
+}
+
+/**
+ * 一键恢复全部 24 个砖块槽位为默认样式
+ */
+export function resetBrickSlotsToDefault() : CollectionState {
+  const state = loadCollectionState()
+  state.activeSlots = getDefaultActiveSlotIds()
+  saveCollectionState(state)
+  return state
+}
+
+/**
+ * 切换“在盖楼模式中使用设置的砖块”开关
+ */
+export function toggleUseCustomBricks() : CollectionState {
+  const state = loadCollectionState()
+  state.useCustomInTower = !state.useCustomInTower
+  saveCollectionState(state)
+  return state
+}
+
+/**
+ * 查询某壁纸某个九宫格碎片（0..8）是否已点亮
+ */
+export function isWallpaperPieceLit(state : CollectionState, wallpaperId : string, slotIdx : number) : boolean {
+  if (state.unlockedWallpaperIds.indexOf(wallpaperId) >= 0) {
+    return true
+  }
+  return state.wallpaperPieces.indexOf(`${wallpaperId}_${slotIdx}`) >= 0
+}
+
+/**
+ * 统计某壁纸已点亮的碎片数量（0..9）
+ */
+export function countWallpaperLitPieces(state : CollectionState, wallpaperId : string) : number {
+  if (state.unlockedWallpaperIds.indexOf(wallpaperId) >= 0) {
+    return 9
+  }
+  let count = 0
+  for (let i = 0; i < 9; i++) {
+    if (state.wallpaperPieces.indexOf(`${wallpaperId}_${i}`) >= 0) {
+      count++
+    }
+  }
+  return count
+}
+
+/**
+ * 消耗 1 个通用壁纸碎片，点亮指定壁纸的指定九宫格位置（集齐 9/9 自动解锁壁纸！）
+ */
+export function lightUpWallpaperPiece(wallpaperId : string, slotIdx : number) : CollectionState {
+  const state = loadCollectionState()
+  if (state.unlockedWallpaperIds.indexOf(wallpaperId) >= 0) {
+    return state
+  }
+  const key = `${wallpaperId}_${slotIdx}`
+  if (state.wallpaperPieces.indexOf(key) >= 0) {
+    return state
+  }
+  if (state.wallpaperFragments <= 0) {
+    return state
+  }
+  state.wallpaperFragments -= 1
+  state.wallpaperPieces.push(key)
+
+  // 若 9 个九宫格全部点亮，自动解锁该完整壁纸！
+  if (countWallpaperLitPieces(state, wallpaperId) >= 9) {
+    state.unlockedWallpaperIds.push(wallpaperId)
+    state.activeWallpaperId = wallpaperId
+  }
+  saveCollectionState(state)
+  return state
+}
+
+/**
+ * 使用 9 个壁纸碎片兑换完整壁纸
+ */
+export function redeemWallpaper(wallpaperId : string) : CollectionState {
+  const state = loadCollectionState()
+  if (state.unlockedWallpaperIds.indexOf(wallpaperId) >= 0) {
+    state.activeWallpaperId = wallpaperId
+    saveCollectionState(state)
+    return state
+  }
+  if (state.wallpaperFragments >= 9) {
+    state.wallpaperFragments -= 9
+    state.unlockedWallpaperIds.push(wallpaperId)
+    state.activeWallpaperId = wallpaperId
+    saveCollectionState(state)
+  }
+  return state
+}
+
+/**
+ * 切换当前使用的已解锁壁纸
+ */
+export function selectActiveWallpaper(wallpaperId : string) : CollectionState {
+  const state = loadCollectionState()
+  if (state.unlockedWallpaperIds.indexOf(wallpaperId) >= 0) {
+    state.activeWallpaperId = wallpaperId
+    saveCollectionState(state)
+  }
+  return state
+}
+
+/**
+ * 通关并达到新纪录层数高度时触发：
+ * - 解锁 1 个全新的限定可爱砖块样式
+ * - 获得 1 个壁纸碎片（9 个碎片即可兑换 1 张完整壁纸）
+ */
+export function claimNewRecordReward(currentFloor : number) : RecordRewardResult {
+  const state = loadCollectionState()
+  if (currentFloor <= state.maxRecordFloor) {
+    return {
+      isNewRecord: false,
+      newRecordFloor: state.maxRecordFloor,
+      unlockedBrick: null,
+      gainedFragments: 0,
+      totalFragments: state.wallpaperFragments
+    }
+  }
+
+  state.maxRecordFloor = currentFloor
+  state.wallpaperFragments += 1
+
+  let newlyUnlocked : BrickStyleItem | null = null
+  for (let i = 0; i < UNLOCKABLE_BRICKS.length; i++) {
+    const candidate = UNLOCKABLE_BRICKS[i]
+    if (state.unlockedBrickIds.indexOf(candidate.id) < 0) {
+      state.unlockedBrickIds.push(candidate.id)
+      newlyUnlocked = candidate
+      break
+    }
+  }
+
+  saveCollectionState(state)
+  return {
+    isNewRecord: true,
+    newRecordFloor: currentFloor,
+    unlockedBrick: newlyUnlocked,
+    gainedFragments: 1,
+    totalFragments: state.wallpaperFragments
+  }
+}
