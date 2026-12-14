@@ -1,0 +1,522 @@
+/**
+ * 云端与本地双写服务（适配 uniCloud 支付宝云 uniCloud-alipay）
+ * - 未绑定或未部署云对象时，自动优雅降级为本地持久化存储，保证随时可玩
+ * - 绑定并上传 uniCloud-alipay/cloudfunctions/zhoubao-game 后，自动同步通关记录、每日打卡、夸夸墙与云端自定义情话
+ */
+
+import { DEFAULT_VICTORY_MESSAGES } from './praise-validator.uts'
+import { getTodayDateStr } from './game-engine.uts'
+import { PropertyDeed, getPropertyDeedForLevel, computeTotalAssetWan } from './real-estate.uts'
+
+export type PropInventory = {
+  undo : number
+  hint : number
+  shuffle : number
+  eliminate : number
+}
+
+export type ClearRecord = {
+  id : string
+  mode : string
+  level : number
+  floorNumber : number
+  deedCity : string
+  deedCommunity : string
+  deedLayout : string
+  deedValueText : string
+  dateStr : string
+  steps : number
+  durationSec : number
+  createdAt : number
+}
+
+export type PraiseRecord = {
+  id : string
+  content : string
+  propKey : string
+  propName : string
+  levelTitle : string
+  createdAt : number
+}
+
+export type PlayerSummary = {
+  totalClears : number
+  builtFloors : number
+  totalAssetWan : number
+  daily1ClearedToday : boolean
+  daily2ClearedToday : boolean
+  freeMaxLevel : number
+  bestDaily2Sec : number
+  totalPraises : number
+  cloudConnected : boolean
+  victoryMessages : string[]
+}
+
+export type SavedGameState = {
+  mode : string
+  level : number
+  grid : number[][]
+  steps : number
+  elapsedSec : number
+  savedAt : number
+}
+
+const KEY_PROPS = 'zhoubao_props_v1'
+const KEY_RECORDS = 'zhoubao_records_v1'
+const KEY_PRAISES = 'zhoubao_praises_v1'
+const KEY_FREE_LEVEL = 'zhoubao_free_max_level_v1'
+const KEY_LAST_PRAISE = 'zhoubao_last_praise_v1'
+const KEY_SAVED_GAME = 'zhoubao_saved_game_v1'
+const KEY_TOTAL_BRICKS = 'zhoubao_total_bricks_v1'
+
+export function loadProps() : PropInventory {
+  try {
+    const raw = uni.getStorageSync(KEY_PROPS)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const parsed = JSON.parse(raw as string) as UTSJSONObject
+      return {
+        undo: (parsed.getNumber('undo') ?? 0),
+        hint: (parsed.getNumber('hint') ?? 0),
+        shuffle: (parsed.getNumber('shuffle') ?? 0),
+        eliminate: (parsed.getNumber('eliminate') ?? 0)
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return {
+    undo: 0,
+    hint: 0,
+    shuffle: 0,
+    eliminate: 0
+  }
+}
+
+export function saveProps(props : PropInventory) : void {
+  try {
+    uni.setStorageSync(KEY_PROPS, JSON.stringify(props))
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function getLastPraiseText() : string {
+  try {
+    const raw = uni.getStorageSync(KEY_LAST_PRAISE)
+    if (typeof raw == 'string') {
+      return raw as string
+    }
+  } catch (e) {
+    // ignore
+  }
+  return ''
+}
+
+export function saveLastPraiseText(text : string) : void {
+  try {
+    uni.setStorageSync(KEY_LAST_PRAISE, text)
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function loadLocalRecords() : ClearRecord[] {
+  const list : ClearRecord[] = []
+  try {
+    const raw = uni.getStorageSync(KEY_RECORDS)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const arr = JSON.parse(raw as string) as UTSJSONObject[]
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i]
+        list.push({
+          id: item.getString('id') ?? '',
+          mode: item.getString('mode') ?? 'free',
+          level: item.getNumber('level') ?? 1,
+          floorNumber: item.getNumber('floorNumber') ?? (arr.length - i),
+          deedCity: item.getString('deedCity') ?? '',
+          deedCommunity: item.getString('deedCommunity') ?? '',
+          deedLayout: item.getString('deedLayout') ?? '',
+          deedValueText: item.getString('deedValueText') ?? '',
+          dateStr: item.getString('dateStr') ?? '',
+          steps: item.getNumber('steps') ?? 0,
+          durationSec: item.getNumber('durationSec') ?? 0,
+          createdAt: item.getNumber('createdAt') ?? 0
+        })
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return list
+}
+
+function saveLocalRecords(list : ClearRecord[]) : void {
+  try {
+    uni.setStorageSync(KEY_RECORDS, JSON.stringify(list))
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function loadLocalPraises() : PraiseRecord[] {
+  const list : PraiseRecord[] = []
+  try {
+    const raw = uni.getStorageSync(KEY_PRAISES)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const arr = JSON.parse(raw as string) as UTSJSONObject[]
+      for (let i = 0; i < arr.length; i++) {
+        const item = arr[i]
+        list.push({
+          id: item.getString('id') ?? '',
+          content: item.getString('content') ?? '',
+          propKey: item.getString('propKey') ?? '',
+          propName: item.getString('propName') ?? '',
+          levelTitle: item.getString('levelTitle') ?? '',
+          createdAt: item.getNumber('createdAt') ?? 0
+        })
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return list
+}
+
+function saveLocalPraises(list : PraiseRecord[]) : void {
+  try {
+    uni.setStorageSync(KEY_PRAISES, JSON.stringify(list))
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function getLocalFreeMaxLevel() : number {
+  try {
+    const val = uni.getStorageSync(KEY_FREE_LEVEL)
+    if (typeof val == 'number' && (val as number) >= 1) {
+      return val as number
+    }
+  } catch (e) {
+    // ignore
+  }
+  return 1
+}
+
+export function setLocalFreeMaxLevel(lv : number) : void {
+  const cur = getLocalFreeMaxLevel()
+  if (lv > cur) {
+    try {
+      uni.setStorageSync(KEY_FREE_LEVEL, lv)
+    } catch (e) {
+      // ignore
+    }
+  }
+}
+
+/**
+ * 构建本地汇总数据
+ */
+export function buildLocalSummary() : PlayerSummary {
+  const today = getTodayDateStr()
+  const records = loadLocalRecords()
+  const praises = loadLocalPraises()
+  let d1 = false
+  let d2 = false
+  let bestD2 = 0
+
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i]
+    if (rec.mode == 'daily' && rec.dateStr == today) {
+      if (rec.level == 1) d1 = true
+      if (rec.level == 2) d2 = true
+    }
+    if (rec.mode == 'daily' && rec.level == 2 && rec.durationSec > 0) {
+      if (bestD2 == 0 || rec.durationSec < bestD2) {
+        bestD2 = rec.durationSec
+      }
+    }
+  }
+
+  const builtFloors = records.length
+  return {
+    totalClears: records.length,
+    builtFloors: builtFloors,
+    totalAssetWan: computeTotalAssetWan(builtFloors),
+    daily1ClearedToday: d1,
+    daily2ClearedToday: d2,
+    freeMaxLevel: getLocalFreeMaxLevel(),
+    bestDaily2Sec: bestD2,
+    totalPraises: praises.length,
+    cloudConnected: false,
+    victoryMessages: DEFAULT_VICTORY_MESSAGES
+  }
+}
+
+/**
+ * 拉取云端汇总 & 自定义通关情话（失败自动回退本地）
+ */
+export async function fetchPlayerSummary() : Promise<PlayerSummary> {
+  const localSummary = buildLocalSummary()
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', {
+      customUI: true
+    })
+    const today = getTodayDateStr()
+    const res = await cloudObj.getSummary(today) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const data = res.getJSON('data')
+      if (data != null) {
+        const cloudMessages : string[] = []
+        const rawMsgs = data.getArray('victoryMessages')
+        if (rawMsgs != null && rawMsgs.length > 0) {
+          for (let i = 0; i < rawMsgs.length; i++) {
+            const m = rawMsgs[i]
+            if (typeof m == 'string' && (m as string).length > 0) {
+              cloudMessages.push(m as string)
+            }
+          }
+        }
+        const mergedClears = Math.max(localSummary.totalClears, data.getNumber('totalClears') ?? 0)
+        return {
+          totalClears: mergedClears,
+          builtFloors: mergedClears,
+          totalAssetWan: computeTotalAssetWan(mergedClears),
+          daily1ClearedToday: localSummary.daily1ClearedToday || (data.getBoolean('daily1ClearedToday') ?? false),
+          daily2ClearedToday: localSummary.daily2ClearedToday || (data.getBoolean('daily2ClearedToday') ?? false),
+          freeMaxLevel: Math.max(localSummary.freeMaxLevel, data.getNumber('freeMaxLevel') ?? 1),
+          bestDaily2Sec: (data.getNumber('bestDaily2Sec') ?? 0) > 0 ? (data.getNumber('bestDaily2Sec') ?? 0) : localSummary.bestDaily2Sec,
+          totalPraises: Math.max(localSummary.totalPraises, data.getNumber('totalPraises') ?? 0),
+          cloudConnected: true,
+          victoryMessages: cloudMessages.length > 0 ? cloudMessages : DEFAULT_VICTORY_MESSAGES
+        }
+      }
+    }
+  } catch (e) {
+    console.log('uniCloud 暂未连接，使用本地数据模式:', e)
+  }
+  return localSummary
+}
+
+/**
+ * 上报一次通关记录并盖高一层楼领取新房产证（本地 + 云端双写）
+ */
+export async function submitClearRecord(mode : string, level : number, steps : number, durationSec : number) : Promise<PropertyDeed> {
+  const today = getTodayDateStr()
+  const now = Date.now()
+  const list = loadLocalRecords()
+  const nextFloor = list.length + 1
+  const deed = getPropertyDeedForLevel(nextFloor)
+
+  const record : ClearRecord = {
+    id: `rec_${now}`,
+    mode: mode,
+    level: level,
+    floorNumber: nextFloor,
+    deedCity: `${deed.province}·${deed.city}`,
+    deedCommunity: deed.community,
+    deedLayout: deed.layout,
+    deedValueText: deed.valueText,
+    dateStr: today,
+    steps: steps,
+    durationSec: durationSec,
+    createdAt: now
+  }
+
+  list.unshift(record)
+  if (list.length > 300) {
+    list.splice(300)
+  }
+  saveLocalRecords(list)
+
+  if (mode == 'free') {
+    setLocalFreeMaxLevel(level + 1)
+  }
+
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', {
+      customUI: true
+    })
+    await cloudObj.saveClearRecord({
+      mode: mode,
+      level: level,
+      floorNumber: nextFloor,
+      deedCity: `${deed.province}·${deed.city}`,
+      deedCommunity: deed.community,
+      deedLayout: deed.layout,
+      deedValueWan: deed.valueWan,
+      dateStr: today,
+      steps: steps,
+      durationSec: durationSec
+    })
+  } catch (e) {
+    console.log('通关记录已保存本地，云端同步跳过:', e)
+  }
+  return deed
+}
+
+/**
+ * 上报一条夸夸语录（本地 + 云端双写）
+ */
+export async function submitPraiseRecord(content : string, propKey : string, propName : string, levelTitle : string) : Promise<void> {
+  const now = Date.now()
+  const rec : PraiseRecord = {
+    id: `praise_${now}`,
+    content: content,
+    propKey: propKey,
+    propName: propName,
+    levelTitle: levelTitle,
+    createdAt: now
+  }
+
+  const list = loadLocalPraises()
+  list.unshift(rec)
+  if (list.length > 200) {
+    list.splice(200)
+  }
+  saveLocalPraises(list)
+  saveLastPraiseText(content)
+
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', {
+      customUI: true
+    })
+    await cloudObj.savePraise({
+      content: content,
+      propKey: propKey,
+      propName: propName,
+      levelTitle: levelTitle
+    })
+  } catch (e) {
+    console.log('夸夸已保存本地，云端同步跳过:', e)
+  }
+}
+
+/**
+ * 获取夸夸纪念册列表（优先云端合并，离线回退本地）
+ */
+export async function fetchPraiseList() : Promise<PraiseRecord[]> {
+  const localList = loadLocalPraises()
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', {
+      customUI: true
+    })
+    const res = await cloudObj.getPraiseList(50) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const arr = res.getArray('data')
+      if (arr != null && arr.length > 0) {
+        const cloudList : PraiseRecord[] = []
+        for (let i = 0; i < arr.length; i++) {
+          const item = arr[i] as UTSJSONObject
+          cloudList.push({
+            id: item.getString('_id') ?? `c_${i}`,
+            content: item.getString('content') ?? '',
+            propKey: item.getString('propKey') ?? '',
+            propName: item.getString('propName') ?? '',
+            levelTitle: item.getString('levelTitle') ?? '',
+            createdAt: item.getNumber('createdAt') ?? 0
+          })
+        }
+        return cloudList
+      }
+    }
+  } catch (e) {
+    console.log('拉取云端夸夸失败，展示本地纪念册:', e)
+  }
+  return localList
+}
+
+export function saveGameProgress(state : SavedGameState) : void {
+  try {
+    uni.setStorageSync(KEY_SAVED_GAME, JSON.stringify(state))
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function clearGameProgress() : void {
+  try {
+    uni.removeStorageSync(KEY_SAVED_GAME)
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function loadGameProgress() : SavedGameState | null {
+  try {
+    const raw = uni.getStorageSync(KEY_SAVED_GAME)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const obj = JSON.parse(raw as string) as UTSJSONObject
+      const rawGrid = obj.getArray('grid')
+      if (rawGrid == null || rawGrid.length == 0) {
+        return null
+      }
+      const parsedGrid : number[][] = []
+      for (let r = 0; r < rawGrid.length; r++) {
+        const rawRow = rawGrid[r] as any[]
+        const row : number[] = []
+        for (let c = 0; c < rawRow.length; c++) {
+          row.push(Number(rawRow[c]))
+        }
+        parsedGrid.push(row)
+      }
+      return {
+        mode: obj.getString('mode') ?? 'free',
+        level: obj.getNumber('level') ?? 1,
+        grid: parsedGrid,
+        steps: obj.getNumber('steps') ?? 0,
+        elapsedSec: obj.getNumber('elapsedSec') ?? 0,
+        savedAt: obj.getNumber('savedAt') ?? 0
+      }
+    }
+  } catch (e) {
+    // ignore
+  }
+  return null
+}
+
+export function getTotalEliminatedBricks() : number {
+  try {
+    const val = uni.getStorageSync(KEY_TOTAL_BRICKS)
+    if (typeof val == 'number' && (val as number) > 0) {
+      return val as number
+    }
+  } catch (e) {
+    // ignore
+  }
+  return 0
+}
+
+export function addEliminatedBricks(count : number) : void {
+  const next = getTotalEliminatedBricks() + count
+  try {
+    uni.setStorageSync(KEY_TOTAL_BRICKS, next)
+  } catch (e) {
+    // ignore
+  }
+}
+
+/**
+ * 格式化用时 mm:ss
+ */
+export function formatDuration(sec : number) : string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  const mStr = m < 10 ? '0' + m.toString() : m.toString()
+  const sStr = s < 10 ? '0' + s.toString() : s.toString()
+  return `${mStr}:${sStr}`
+}
+
+/**
+ * 格式化时间戳 YYYY-MM-DD HH:mm
+ */
+export function formatTimestamp(ts : number) : string {
+  if (ts <= 0) return ''
+  const d = new Date(ts)
+  const y = d.getFullYear()
+  const mo = d.getMonth() + 1
+  const da = d.getDate()
+  const h = d.getHours()
+  const mi = d.getMinutes()
+  const pad = (n : number) : string => n < 10 ? '0' + n.toString() : n.toString()
+  return `${y}-${pad(mo)}-${pad(da)} ${pad(h)}:${pad(mi)}`
+}

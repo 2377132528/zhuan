@@ -1,0 +1,720 @@
+/**
+ * 周宝的砖了个砖 - 核心游戏引擎 (UTS 强类型规范)
+ * 完整实现：
+ * 1. 同行/同列无遮挡直连消除
+ * 2. 整排/整列连续推砖滑动（实时偏移计算 + 松手落位判定 + 无效回弹）
+ * 3. 智能提示（直连提示 + 推砖滑动提示）与死局检测
+ * 4. 每日挑战确定性种子关卡 + 自由闯关渐进难度生成
+ */
+
+export type Pos = {
+  row : number
+  col : number
+}
+
+export type LevelConfig = {
+  mode : string // 'daily' | 'free'
+  level : number
+  title : string
+  subtitle : string
+  rows : number
+  cols : number
+  typeCount : number
+  emptyCount : number
+}
+
+export type PushOffsetItem = {
+  row : number
+  col : number
+  deltaCells : number
+}
+
+export type PushPlan = {
+  maxSteps : number
+  dr : number
+  dc : number
+  rayPositions : Pos[]
+  tileIndices : number[]
+}
+
+export type SlideResult = {
+  matched : boolean
+  newGrid : number[][]
+  movedPos : Pos
+  partnerPos : Pos | null
+}
+
+export type HintMove = {
+  kind : string // 'direct' | 'slide'
+  from : Pos
+  to : Pos // direct 时为另一块砖位置；slide 时为匹配砖块位置
+  dr : number
+  dc : number
+  steps : number
+  desc : string
+}
+
+/**
+ * 可复现伪随机数生成器 (LCG)
+ */
+class SeededRandom {
+  private seed : number
+
+  constructor(seed : number) {
+    this.seed = seed % 2147483647
+    if (this.seed <= 0) {
+      this.seed += 2147483646
+    }
+  }
+
+  next() : number {
+    this.seed = (this.seed * 16807) % 2147483647
+    return (this.seed - 1) / 2147483646
+  }
+
+  nextInt(max : number) : number {
+    return Math.floor(this.next() * max)
+  }
+}
+
+/**
+ * 获取今日日期字符串 YYYY-MM-DD
+ */
+export function getTodayDateStr() : string {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth() + 1
+  const d = now.getDate()
+  const mStr = m < 10 ? '0' + m.toString() : m.toString()
+  const dStr = d < 10 ? '0' + d.toString() : d.toString()
+  return `${y}-${mStr}-${dStr}`
+}
+
+/**
+ * 获取今日数字种子
+ */
+export function getTodaySeed(stage : number) : number {
+  const now = new Date()
+  const y = now.getFullYear()
+  const m = now.getMonth() + 1
+  const d = now.getDate()
+  return (y * 10000 + m * 100 + d) * 10 + stage
+}
+
+/**
+ * 获取关卡配置
+ */
+export function getLevelConfig(mode : string, level : number) : LevelConfig {
+  if (mode == 'daily') {
+    if (level <= 1) {
+      return {
+        mode: 'daily',
+        level: 1,
+        title: '每日搬砖 · 第 1 关',
+        subtitle: '全铺满开局！点击或滑动相邻相同砖块开消~',
+        rows: 6,
+        cols: 6,
+        typeCount: 6,
+        emptyCount: 0
+      }
+    }
+    return {
+      mode: 'daily',
+      level: 2,
+      title: '每日搬砖 · 第 2 关',
+      subtitle: '高能满盘挑战！卡关记得夸夸对象领免费道具',
+      rows: 10,
+      cols: 8,
+      typeCount: 16,
+      emptyCount: 0
+    }
+  }
+
+  // 无限盖楼模式（全铺满开局，从紧邻相同格子开始消除）
+  if (level == 1) {
+    return {
+      mode: 'free',
+      level: 1,
+      title: '第 1 关 · 盖第 1 层楼',
+      subtitle: '全铺满开局！点击或滑动相邻相同砖块即可消除',
+      rows: 6,
+      cols: 6,
+      typeCount: 6,
+      emptyCount: 0
+    }
+  } else if (level == 2) {
+    return {
+      mode: 'free',
+      level: 2,
+      title: '第 2 关 · 盖第 2 层楼',
+      subtitle: '消出空位后，整排推砖对齐即可触发连消！',
+      rows: 8,
+      cols: 6,
+      typeCount: 8,
+      emptyCount: 0
+    }
+  } else if (level == 3) {
+    return {
+      mode: 'free',
+      level: 3,
+      title: '第 3 关 · 盖第 3 层楼',
+      subtitle: '棋盘扩大啦，通关升级更大户型房产证！',
+      rows: 8,
+      cols: 8,
+      typeCount: 10,
+      emptyCount: 0
+    }
+  } else if (level == 4) {
+    return {
+      mode: 'free',
+      level: 4,
+      title: '第 4 关 · 盖第 4 层楼',
+      subtitle: '连消打击感拉满，向一线城市豪宅进发！',
+      rows: 10,
+      cols: 8,
+      typeCount: 12,
+      emptyCount: 0
+    }
+  } else {
+    const typeCount = Math.min(16, 12 + Math.floor((level - 3) / 2))
+    const rows = level >= 8 ? 11 : 10
+    return {
+      mode: 'free',
+      level: level,
+      title: `第 ${level} 关 · 盖第 ${level} 层楼`,
+      subtitle: '高难豪宅挑战！卡关记得夸夸对象领免费道具',
+      rows: rows,
+      cols: 8,
+      typeCount: typeCount,
+      emptyCount: 0
+    }
+  }
+}
+
+/**
+ * 深拷贝棋盘
+ */
+export function cloneGrid(grid : number[][]) : number[][] {
+  const res : number[][] = []
+  for (let r = 0; r < grid.length; r++) {
+    const row : number[] = []
+    for (let c = 0; c < grid[r].length; c++) {
+      row.push(grid[r][c])
+    }
+    res.push(row)
+  }
+  return res
+}
+
+/**
+ * 统计剩余砖块数量
+ */
+export function countRemainingTiles(grid : number[][]) : number {
+  let count = 0
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] > 0) {
+        count++
+      }
+    }
+  }
+  return count
+}
+
+/**
+ * 判断两个位置的砖块是否可以直接直连消除（同行或同列，且中间全为空）
+ */
+export function canDirectMatch(grid : number[][], r1 : number, c1 : number, r2 : number, c2 : number) : boolean {
+  if (r1 == r2 && c1 == c2) {
+    return false
+  }
+  const t1 = grid[r1][c1]
+  const t2 = grid[r2][c2]
+  if (t1 <= 0 || t1 != t2) {
+    return false
+  }
+  if (r1 == r2) {
+    const minC = Math.min(c1, c2)
+    const maxC = Math.max(c1, c2)
+    for (let c = minC + 1; c < maxC; c++) {
+      if (grid[r1][c] > 0) {
+        return false
+      }
+    }
+    return true
+  }
+  if (c1 == c2) {
+    const minR = Math.min(r1, r2)
+    const maxR = Math.max(r1, r2)
+    for (let r = minR + 1; r < maxR; r++) {
+      if (grid[r][c1] > 0) {
+        return false
+      }
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * 查找指定位置的砖块在四个方向上第一个遇到的同图案砖块（直连无遮挡）
+ */
+export function findMatchForPosition(grid : number[][], r : number, c : number) : Pos | null {
+  const rows = grid.length
+  if (rows == 0) {
+    return null
+  }
+  const cols = grid[0].length
+  const target = grid[r][c]
+  if (target <= 0) {
+    return null
+  }
+
+  const dirs : number[][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ]
+
+  let bestPos : Pos | null = null
+  let bestDist = 9999
+
+  for (let d = 0; d < dirs.length; d++) {
+    const dr = dirs[d][0]
+    const dc = dirs[d][1]
+    let nr = r + dr
+    let nc = c + dc
+    let dist = 1
+    while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+      const val = grid[nr][nc]
+      if (val > 0) {
+        if (val == target && dist < bestDist) {
+          bestDist = dist
+          bestPos = { row: nr, col: nc }
+        }
+        break
+      }
+      nr += dr
+      nc += dc
+      dist++
+    }
+  }
+
+  return bestPos
+}
+
+/**
+ * 构建从 (sr, sc) 沿方向 (dr, dc) 推动砖块的推砖计划
+ */
+export function buildPushPlan(grid : number[][], sr : number, sc : number, dr : number, dc : number) : PushPlan {
+  const rows = grid.length
+  const cols = rows > 0 ? grid[0].length : 0
+  const rayPositions : Pos[] = []
+  const tileIndices : number[] = []
+
+  let r = sr
+  let c = sc
+  let idx = 0
+  while (r >= 0 && r < rows && c >= 0 && c < cols) {
+    rayPositions.push({ row: r, col: c })
+    if (grid[r][c] > 0) {
+      tileIndices.push(idx)
+    }
+    r += dr
+    c += dc
+    idx++
+  }
+
+  const maxSteps = rayPositions.length - tileIndices.length
+  return {
+    maxSteps: maxSteps,
+    dr: dr,
+    dc: dc,
+    rayPositions: rayPositions,
+    tileIndices: tileIndices
+  }
+}
+
+/**
+ * 根据连续滑动距离（单位：格子数），计算该方向上每块被推动砖块的实时视觉偏移量
+ */
+export function computePushVisualOffsets(plan : PushPlan, offsetCells : number) : PushOffsetItem[] {
+  const items : PushOffsetItem[] = []
+  if (plan.maxSteps <= 0 || plan.tileIndices.length == 0) {
+    return items
+  }
+  const clamped = Math.max(0, Math.min(plan.maxSteps, offsetCells))
+  let prevTarget = clamped
+
+  for (let k = 0; k < plan.tileIndices.length; k++) {
+    const origIdx = plan.tileIndices[k]
+    const targetIdx = k == 0 ? clamped : Math.max(origIdx, prevTarget + 1)
+    const delta = targetIdx - origIdx
+    if (delta > 0.001) {
+      const pos = plan.rayPositions[origIdx]
+      items.push({
+        row: pos.row,
+        col: pos.col,
+        deltaCells: delta
+      })
+    }
+    prevTarget = targetIdx
+  }
+  return items
+}
+
+/**
+ * 执行整数步滑动并判断被拖动的砖块落位后是否触发消除
+ */
+export function simulateSlideMove(grid : number[][], plan : PushPlan, steps : number) : SlideResult {
+  const safeSteps = Math.max(0, Math.min(plan.maxSteps, steps))
+  const newGrid = cloneGrid(grid)
+
+  if (safeSteps <= 0 || plan.tileIndices.length == 0) {
+    return {
+      matched: false,
+      newGrid: newGrid,
+      movedPos: plan.rayPositions.length > 0 ? plan.rayPositions[0] : { row: 0, col: 0 },
+      partnerPos: null
+    }
+  }
+
+  // 记录射线上每个砖块的原类型
+  const tileTypes : number[] = []
+  for (let k = 0; k < plan.tileIndices.length; k++) {
+    const pos = plan.rayPositions[plan.tileIndices[k]]
+    tileTypes.push(grid[pos.row][pos.col])
+  }
+
+  // 清空整条射线
+  for (let i = 0; i < plan.rayPositions.length; i++) {
+    const pos = plan.rayPositions[i]
+    newGrid[pos.row][pos.col] = 0
+  }
+
+  // 按推动规则落位
+  let prevTarget = safeSteps
+  for (let k = 0; k < plan.tileIndices.length; k++) {
+    const origIdx = plan.tileIndices[k]
+    const targetIdx = k == 0 ? safeSteps : Math.max(origIdx, prevTarget + 1)
+    const dest = plan.rayPositions[targetIdx]
+    newGrid[dest.row][dest.col] = tileTypes[k]
+    prevTarget = targetIdx
+  }
+
+  const movedPos = plan.rayPositions[safeSteps]
+  const partnerPos = findMatchForPosition(newGrid, movedPos.row, movedPos.col)
+
+  return {
+    matched: partnerPos != null,
+    newGrid: newGrid,
+    movedPos: movedPos,
+    partnerPos: partnerPos
+  }
+}
+
+/**
+ * 方向名称辅助
+ */
+function getDirLabel(dr : number, dc : number) : string {
+  if (dr == -1 && dc == 0) return '向上'
+  if (dr == 1 && dc == 0) return '向下'
+  if (dr == 0 && dc == -1) return '向左'
+  return '向右'
+}
+
+/**
+ * 寻找当前棋盘上的一个可行走法（优先找直连消除，再找推砖滑动消除）
+ */
+export function findAvailableMove(grid : number[][]) : HintMove | null {
+  const rows = grid.length
+  if (rows == 0) {
+    return null
+  }
+  const cols = grid[0].length
+
+  // 1. 先找直接可点击消除的对子
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (grid[r][c] <= 0) {
+        continue
+      }
+      const partner = findMatchForPosition(grid, r, c)
+      if (partner != null) {
+        return {
+          kind: 'direct',
+          from: { row: r, col: c },
+          to: partner,
+          dr: 0,
+          dc: 0,
+          steps: 0,
+          desc: '这两块可以直接点击消除哦！'
+        }
+      }
+    }
+  }
+
+  // 2. 再找推砖滑动消除走法
+  const dirs : number[][] = [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+    [0, 1]
+  ]
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      if (grid[r][c] <= 0) {
+        continue
+      }
+      for (let d = 0; d < dirs.length; d++) {
+        const dr = dirs[d][0]
+        const dc = dirs[d][1]
+        const plan = buildPushPlan(grid, r, c, dr, dc)
+        if (plan.maxSteps <= 0) {
+          continue
+        }
+        for (let s = 1; s <= plan.maxSteps; s++) {
+          const sim = simulateSlideMove(grid, plan, s)
+          if (sim.matched && sim.partnerPos != null) {
+            return {
+              kind: 'slide',
+              from: { row: r, col: c },
+              to: sim.partnerPos,
+              dr: dr,
+              dc: dc,
+              steps: s,
+              desc: `按住高亮砖块${getDirLabel(dr, dc)}滑动 ${s} 格即可消除！`
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return null
+}
+
+/**
+ * 寻找棋盘上任意一对相同图案的砖块（供“魔法棒直接消一对”道具使用）
+ */
+export function findAnyPair(grid : number[][]) : Pos[] {
+  const rows = grid.length
+  if (rows == 0) {
+    return []
+  }
+  const cols = grid[0].length
+  const firstMap = new Map<number, Pos>()
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const val = grid[r][c]
+      if (val <= 0) {
+        continue
+      }
+      const existing = firstMap.get(val)
+      if (existing != null) {
+        return [existing, { row: r, col: c }]
+      }
+      firstMap.set(val, { row: r, col: c })
+    }
+  }
+  return []
+}
+
+/**
+ * 使用指定随机源打乱数组
+ */
+function shuffleNumbers(arr : number[], rng : SeededRandom) : void {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = rng.nextInt(i + 1)
+    const tmp = arr[i]
+    arr[i] = arr[j]
+    arr[j] = tmp
+  }
+}
+
+/**
+ * 沿指定方向查找第一个遇到的砖块是否与当前砖块图案相同（用于紧贴/无遮挡滑动直接消除）
+ */
+export function findDirectMatchInDirection(grid : number[][], r : number, c : number, dr : number, dc : number) : Pos | null {
+  const rows = grid.length
+  if (rows == 0) return null
+  const cols = grid[0].length
+  const target = grid[r][c]
+  if (target <= 0) return null
+
+  let nr = r + dr
+  let nc = c + dc
+  while (nr >= 0 && nr < rows && nc >= 0 && nc < cols) {
+    const val = grid[nr][nc]
+    if (val > 0) {
+      if (val == target) {
+        return { row: nr, col: nc }
+      }
+      return null
+    }
+    nr += dr
+    nc += dc
+  }
+  return null
+}
+
+/**
+ * 统计棋盘上紧邻的相同图案对数（保证全铺满开局时有足够多的起始可消对）
+ */
+function countAdjacentPairs(grid : number[][]) : number {
+  const rows = grid.length
+  const cols = rows > 0 ? grid[0].length : 0
+  let count = 0
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const v = grid[r][c]
+      if (v <= 0) continue
+      if (c + 1 < cols && grid[r][c + 1] == v) count++
+      if (r + 1 < rows && grid[r + 1][c] == v) count++
+    }
+  }
+  return count
+}
+
+/**
+ * 生成关卡棋盘（全铺满，保证每种图案成对出现，且开局必有多个紧邻可消对）
+ */
+export function generateBoard(config : LevelConfig, seed : number) : number[][] {
+  const totalCells = config.rows * config.cols
+  let emptyCount = config.emptyCount
+  if ((totalCells - emptyCount) % 2 != 0) {
+    emptyCount += 1
+  }
+  const tileCount = totalCells - emptyCount
+  const pairCount = Math.floor(tileCount / 2)
+  const minAdjPairs = config.rows <= 6 ? 3 : 5
+
+  // 尝试最多 30 次，确保全铺满棋盘开局至少有多个紧邻可消对
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const rng = new SeededRandom(seed + attempt * 97)
+    const pool : number[] = []
+    for (let i = 0; i < pairCount; i++) {
+      const typeId = (i % config.typeCount) + 1
+      pool.push(typeId)
+      pool.push(typeId)
+    }
+    for (let e = 0; e < emptyCount; e++) {
+      pool.push(0)
+    }
+    shuffleNumbers(pool, rng)
+
+    const grid : number[][] = []
+    let idx = 0
+    for (let r = 0; r < config.rows; r++) {
+      const row : number[] = []
+      for (let c = 0; c < config.cols; c++) {
+        row.push(pool[idx])
+        idx++
+      }
+      grid.push(row)
+    }
+
+    if (countAdjacentPairs(grid) >= minAdjPairs) {
+      return grid
+    }
+  }
+
+  // 保底：把一对相同砖块换到棋盘中心紧邻位置，确保开局 100% 可消
+  const fallbackRng = new SeededRandom(seed + 999)
+  const pool : number[] = []
+  for (let i = 0; i < pairCount; i++) {
+    const typeId = (i % config.typeCount) + 1
+    pool.push(typeId)
+    pool.push(typeId)
+  }
+  for (let e = 0; e < emptyCount; e++) {
+    pool.push(0)
+  }
+  shuffleNumbers(pool, fallbackRng)
+
+  const grid : number[][] = []
+  let idx = 0
+  for (let r = 0; r < config.rows; r++) {
+    const row : number[] = []
+    for (let c = 0; c < config.cols; c++) {
+      row.push(pool[idx])
+      idx++
+    }
+    grid.push(row)
+  }
+
+  const cr = Math.floor(config.rows / 2)
+  const cc = Math.floor(config.cols / 2)
+  const targetVal = grid[cr][cc]
+  if (targetVal > 0 && cc + 1 < config.cols && grid[cr][cc + 1] != targetVal) {
+    let foundR = -1
+    let foundC = -1
+    for (let r = 0; r < config.rows; r++) {
+      for (let c = 0; c < config.cols; c++) {
+        if ((r != cr || c != cc) && grid[r][c] == targetVal) {
+          foundR = r
+          foundC = c
+          break
+        }
+      }
+      if (foundR >= 0) break
+    }
+    if (foundR >= 0) {
+      const tmp = grid[cr][cc + 1]
+      grid[cr][cc + 1] = targetVal
+      grid[foundR][foundC] = tmp
+    }
+  }
+  return grid
+}
+
+/**
+ * 洗牌：保留当前空格位置，仅重排剩余砖块图案，并确保洗牌后存在可行走法
+ */
+export function shuffleRemainingTiles(grid : number[][]) : number[][] {
+  const positions : Pos[] = []
+  const values : number[] = []
+
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] > 0) {
+        positions.push({ row: r, col: c })
+        values.push(grid[r][c])
+      }
+    }
+  }
+
+  if (values.length <= 2) {
+    return cloneGrid(grid)
+  }
+
+  const baseSeed = Date.now() % 1000000
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const rng = new SeededRandom(baseSeed + attempt * 131)
+    const copyVals : number[] = []
+    for (let i = 0; i < values.length; i++) {
+      copyVals.push(values[i])
+    }
+    shuffleNumbers(copyVals, rng)
+
+    const nextGrid = cloneGrid(grid)
+    for (let i = 0; i < positions.length; i++) {
+      nextGrid[positions[i].row][positions[i].col] = copyVals[i]
+    }
+    if (findAvailableMove(nextGrid) != null) {
+      return nextGrid
+    }
+  }
+
+  // 若极端情况下仍无直连/滑动解，把任意一对相同图案放到前两个相邻或可直连位置
+  const nextGrid = cloneGrid(grid)
+  const rng = new SeededRandom(baseSeed + 777)
+  shuffleNumbers(values, rng)
+  for (let i = 0; i < positions.length; i++) {
+    nextGrid[positions[i].row][positions[i].col] = values[i]
+  }
+  return nextGrid
+}

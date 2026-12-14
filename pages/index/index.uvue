@@ -1,0 +1,1328 @@
+<template>
+  <view class="home-page">
+    <!-- 蓝天粉霞背景 + 卡通白云 -->
+    <view class="sky-band">
+      <view class="sky-pink-glow"></view>
+      <text class="cloud-left">☁️</text>
+      <text class="cloud-right">☁️</text>
+    </view>
+
+    <!-- 底部草地背景 -->
+    <view class="grass-band"></view>
+
+    <!-- 顶部状态栏 + 卡通 HUD（自动避开微信胶囊） -->
+    <view class="top-overlay">
+      <view class="status-bar" :style="{ height: statusBarHeight + 'px' }"></view>
+      <view class="top-hud">
+        <view class="gear-btn" @click="showThemeModal = true">
+          <text class="gear-icon">⚙️</text>
+        </view>
+        <view class="hud-chip">
+          <text class="hud-chip-text">⚡ ∞/∞</text>
+        </view>
+        <view class="hud-chip">
+          <text class="hud-chip-text">🧱 {{ totalBricks }}</text>
+        </view>
+        <view class="hud-chip hud-chip-gold" @click="goRecords('deeds')">
+          <text class="hud-chip-text-dark">🏛️ {{ summary.builtFloors }}本</text>
+        </view>
+        <view class="capsule-spacer"></view>
+      </view>
+    </view>
+
+    <!-- 中央 3D 全国省份楼盘城市地图（支持空闲顶部到底部水波纹 + 点击局部放大 + 点击周宝头像看业主） -->
+    <view class="city-viewport">
+      <view
+        class="city-canvas"
+        :style="{ transform: cityCameraTransform }"
+      >
+        <view
+          v-for="rowIdx in 6"
+          :key="rowIdx"
+          class="city-row"
+          :class="isRowFocused(rowIdx - 1) ? 'city-row-focused' : ''"
+        >
+          <view
+            v-for="b in getBuildingsByRow(rowIdx - 1)"
+            :key="b.id"
+            class="building-wrap"
+            :class="focusedBuildingId == b.id ? 'building-wrap-focused' : ''"
+            :style="{ transform: getBuildingWaveTransform(b) }"
+            @click.stop="onTapBuilding(b)"
+          >
+            <!-- 图5 放大态：顶部周宝专属横幅（真实砖数，无假排名） -->
+            <view v-if="focusedBuildingId == b.id" class="rank-ribbon">
+              <text class="rank-ribbon-top">👑 {{ b.name }}</text>
+              <text class="rank-ribbon-bricks">{{ totalBricks }} 砖</text>
+            </view>
+
+            <!-- 常规态：粗描边省份名牌 -->
+            <view v-else class="prov-label-pill">
+              <text class="prov-label-text">{{ b.name }}</text>
+            </view>
+
+            <!-- 3D 卡通楼体（高层玻璃幕墙 / 经典蓝灰楼 / 前排红顶小洋房） -->
+            <view
+              class="building-body"
+              :class="b.styleClass"
+              :style="{ height: (focusedBuildingId == b.id ? 74 : b.heightPx) + 'px' }"
+            >
+              <!-- 屋顶 3D 顶盖 -->
+              <view class="building-roof" :class="b.roofClass"></view>
+
+              <!-- 放大态：窗户变成周宝专属圆形头像（图5） -->
+              <view v-if="focusedBuildingId == b.id" class="avatar-window-grid">
+                <view
+                  v-for="slot in 9"
+                  :key="slot"
+                  class="avatar-slot"
+                  :class="slot <= getUnlockedAvatarCount(b) ? 'avatar-slot-active' : ''"
+                  @click.stop="onTapOwnerAvatar(b, slot)"
+                >
+                  <text class="avatar-emoji">{{ slot <= getUnlockedAvatarCount(b) ? '👸🏻' : '👤' }}</text>
+                </view>
+              </view>
+
+              <!-- 常规态：3D 卡通窗户阵列 -->
+              <view v-else class="window-grid">
+                <view
+                  v-for="w in b.windowCount"
+                  :key="w"
+                  class="win-dot"
+                  :class="b.winClass"
+                ></view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 图6：点击周宝头像后弹出的「业主」名片悬浮卡 -->
+      <view v-if="ownerCardVisible && focusedBuilding != null" class="owner-card-wrap" @click.stop="ownerCardVisible = false">
+        <view class="owner-card-3d" @click.stop>
+          <view class="owner-red-tag">
+            <text class="owner-red-tag-text">业主</text>
+          </view>
+          <view class="owner-blue-head">
+            <view class="owner-avatar-box">
+              <text class="owner-avatar-big">👸🏻</text>
+            </view>
+            <text class="owner-name">周宝</text>
+          </view>
+          <view class="owner-white-body">
+            <text class="owner-city">{{ focusedBuilding.name }} · {{ focusedBuilding.city }}</text>
+            <text class="owner-sub">周宝累计搬砖</text>
+            <text class="owner-bricks">{{ totalBricks }} 砖</text>
+            <text class="owner-deed-mini">专属房产：{{ focusedBuilding.deedTip }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部官方同款粗描边 3D 操作区（图2 复刻） -->
+    <view class="bottom-panel">
+      <!-- 闯关达人云朵徽章 -->
+      <view class="master-cloud-row">
+        <view class="master-cloud" @click="handleStartMode('free')">
+          <text class="master-cloud-title">🧱 闯关达人</text>
+          <view class="master-level-tag">
+            <text class="master-level-text">第 {{ summary.freeMaxLevel }} 关 · {{ totalAssetText }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 中排：我在哪 + 盖楼模式 + 回到中心 -->
+      <view class="mid-action-row">
+        <view class="side-sq-btn btn-blue" @click="onTapWhereAmI">
+          <text class="side-sq-icon">📍</text>
+          <text class="side-sq-text">我在哪</text>
+        </view>
+
+        <view class="build-mode-wrap" @click="handleStartMode('free')">
+          <view class="build-mode-pill">
+            <text class="build-mode-text">盖楼模式</text>
+          </view>
+          <view class="build-best-tag">
+            <text class="build-best-text">最高 {{ summary.builtFloors }} 层</text>
+          </view>
+        </view>
+
+        <view class="side-sq-btn btn-yellow" @click="onTapResetCenter">
+          <text class="side-sq-icon">🎯</text>
+          <text class="side-sq-text-dark">回到中心</text>
+        </view>
+      </view>
+
+      <!-- 底排：房产证柜 + 每日搬砖大按钮 + 夸夸收藏 -->
+      <view class="bottom-action-row">
+        <view class="corner-btn" @click="goRecords('deeds')">
+          <text class="corner-icon">🏛️</text>
+          <text class="corner-text">房产证</text>
+        </view>
+
+        <view class="daily-big-btn" @click="handleStartMode('daily')">
+          <text class="daily-big-text">每日搬砖</text>
+          <view class="daily-green-lip"></view>
+        </view>
+
+        <view class="corner-btn" @click="goRecords('praises')">
+          <text class="corner-icon">💌</text>
+          <text class="corner-text">收藏</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- 💾 图3 同款「继续挑战」存档提示弹窗 -->
+    <view v-if="showResumeModal" class="modal-mask" @click="showResumeModal = false">
+      <view class="resume-modal-3d" @click.stop>
+        <view class="resume-top-pill">
+          <text class="resume-top-text">继续挑战</text>
+        </view>
+        <view class="resume-close-btn" @click="showResumeModal = false">
+          <text class="resume-close-text">✕</text>
+        </view>
+
+        <view class="floppy-circle">
+          <text class="floppy-emoji">💾</text>
+        </view>
+
+        <text class="resume-desc">您有正在进行的无限挑战存档，继续挑战吗？</text>
+
+        <view class="resume-btn-red" @click="onConfirmResume">
+          <text class="resume-btn-red-text">继续游戏</text>
+        </view>
+        <view class="resume-btn-white" @click="onConfirmRestartFresh">
+          <text class="resume-btn-white-text">重新开始</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- ⚙️ 设置 & 皮肤切换弹窗 -->
+    <view v-if="showThemeModal" class="modal-mask" @click="showThemeModal = false">
+      <view class="resume-modal-3d" @click.stop>
+        <view class="resume-top-pill">
+          <text class="resume-top-text">砖块皮肤与设置</text>
+        </view>
+        <view class="resume-close-btn" @click="showThemeModal = false">
+          <text class="resume-close-text">✕</text>
+        </view>
+
+        <text class="setting-sub">🎨 选择 3D 砖块皮肤</text>
+        <view class="theme-grid">
+          <view
+            v-for="item in themes"
+            :key="item.id"
+            class="theme-opt"
+            :class="selectedThemeId == item.id ? 'theme-opt-active' : ''"
+            @click="selectTheme(item.id)"
+          >
+            <text class="theme-opt-emoji">{{ item.preview }}</text>
+            <text class="theme-opt-name">{{ item.name }}</text>
+          </view>
+        </view>
+
+        <view class="setting-row-btn" @click="onToggleSound">
+          <text class="setting-row-text">{{ soundMuted ? '🔇 打击音效：已关闭（点击开启）' : '🔊 打击音效：已开启（点击静音）' }}</text>
+        </view>
+
+        <view class="resume-btn-red" @click="showThemeModal = false">
+          <text class="resume-btn-red-text">保存并返回</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { ref, computed } from 'vue'
+import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import { BRICK_THEMES, BrickTheme, getSavedThemeId, saveThemeId } from '../../utils/themes.uts'
+import { formatAssetValue, getPropertyDeedForLevel } from '../../utils/real-estate.uts'
+import {
+  PlayerSummary,
+  buildLocalSummary,
+  fetchPlayerSummary,
+  loadGameProgress,
+  clearGameProgress,
+  getTotalEliminatedBricks
+} from '../../utils/cloud-service.uts'
+import { isSoundMuted, toggleSoundMute, playSfx } from '../../utils/sound.uts'
+
+type ProvinceBuilding = {
+  id : string
+  name : string
+  city : string
+  deedTip : string
+  rank : number
+  row : number
+  col : number
+  heightPx : number
+  styleClass : string
+  roofClass : string
+  winClass : string
+  windowCount : number
+  baseBricks : number
+}
+
+const PROVINCE_BUILDINGS : ProvinceBuilding[] = [
+  // Row 0（后排超高摩天大楼）
+  { id: 'gd', name: '广东', city: '深圳市', deedTip: '深圳湾壹号 368㎡', rank: 1, row: 0, col: 0, heightPx: 66, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1280 },
+  { id: 'sh', name: '上海', city: '陆家嘴', deedTip: '汤臣一品 434㎡', rank: 2, row: 0, col: 1, heightPx: 72, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1160 },
+  { id: 'bj', name: '北京', city: '什刹海', deedTip: '紫禁四合院 580㎡', rank: 3, row: 0, col: 2, heightPx: 70, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1080 },
+  { id: 'zj', name: '浙江', city: '杭州市', deedTip: '西湖桃源居 242㎡', rank: 4, row: 0, col: 3, heightPx: 64, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 960 },
+
+  // Row 1
+  { id: 'js', name: '江苏', city: '苏州市', deedTip: '金鸡湖壹号 205㎡', rank: 5, row: 1, col: 0, heightPx: 58, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 880 },
+  { id: 'sc', name: '四川', city: '成都市', deedTip: '太古里公馆 152㎡', rank: 6, row: 1, col: 1, heightPx: 62, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 820 },
+  { id: 'sd', name: '山东', city: '威海乳山', deedTip: '银滩海景房 98㎡', rank: 7, row: 1, col: 2, heightPx: 58, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 760 },
+  { id: 'hn', name: '湖南', city: '长沙市', deedTip: '橘子洲江岸 132㎡', rank: 8, row: 1, col: 3, heightPx: 56, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 720 },
+
+  // Row 2（中排蓝灰质感写字楼）
+  { id: 'hb', name: '湖北', city: '武汉市', deedTip: '东湖畔美宅 136㎡', rank: 9, row: 2, col: 0, heightPx: 52, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 640 },
+  { id: 'cq', name: '重庆', city: '渝中区', deedTip: '来福士云端 176㎡', rank: 10, row: 2, col: 1, heightPx: 54, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 610 },
+  { id: 'ah', name: '安徽', city: '合肥市', deedTip: '天鹅湖雅苑 124㎡', rank: 11, row: 2, col: 2, heightPx: 54, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 580 },
+  { id: 'fj', name: '福建', city: '厦门市', deedTip: '鼓浪屿海景 148㎡', rank: 12, row: 2, col: 3, heightPx: 52, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 540 },
+
+  // Row 3
+  { id: 'sx', name: '陕西', city: '西安市', deedTip: '曲江池大平层 140㎡', rank: 13, row: 3, col: 0, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 490 },
+  { id: 'gz', name: '贵州', city: '贵阳市', deedTip: '观山湖悦府 115㎡', rank: 14, row: 3, col: 1, heightPx: 50, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 450 },
+  { id: 'ln', name: '辽宁', city: '阜新市', deedTip: '幸福里公寓 68㎡', rank: 15, row: 3, col: 2, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 410 },
+  { id: 'yn', name: '云南', city: '个旧市', deedTip: '翠湖雅筑 86㎡', rank: 16, row: 3, col: 3, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 380 },
+
+  // Row 4
+  { id: 'hlj', name: '黑龙江', city: '鹤岗市', deedTip: '阳光暖居 38㎡', rank: 17, row: 4, col: 0, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 340 },
+  { id: 'gs', name: '甘肃', city: '玉门市', deedTip: '丝路花苑 52㎡', rank: 18, row: 4, col: 1, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 310 },
+  { id: 'xj', name: '新疆', city: '乌鲁木齐', deedTip: '天山雅居 110㎡', rank: 19, row: 4, col: 2, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 280 },
+  { id: 'jl', name: '吉林', city: '长春市', deedTip: '净月潭花园 105㎡', rank: 20, row: 4, col: 3, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 260 },
+
+  // Row 5（前排红顶温馨小洋房，完美呼应图2）
+  { id: 'hk', name: '香港', city: '太平山顶', deedTip: '白加道庄园 760㎡', rank: 21, row: 5, col: 0, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 220 },
+  { id: 'hi', name: '海南', city: '三亚市', deedTip: '亚龙湾海岛 1280㎡', rank: 22, row: 5, col: 1, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 190 },
+  { id: 'xz', name: '西藏', city: '拉萨市', deedTip: '布达拉日光居 95㎡', rank: 23, row: 5, col: 2, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 150 },
+  { id: 'tw', name: '台湾', city: '台北市', deedTip: '信义区云景 180㎡', rank: 24, row: 5, col: 3, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 120 }
+]
+
+const statusBarHeight = ref<number>(28)
+const summary = ref<PlayerSummary>(buildLocalSummary())
+const totalBricks = ref<number>(getTotalEliminatedBricks())
+const themes = ref<BrickTheme[]>(BRICK_THEMES)
+const selectedThemeId = ref<string>(getSavedThemeId())
+const soundMuted = ref<boolean>(isSoundMuted())
+
+// 空闲顶部到底部水波纹起伏状态
+const cityWaveRow = ref<number>(0)
+let cityWaveTimerId : number = 0
+
+// 局部放大与业主名片状态（图5 & 图6）
+const focusedBuildingId = ref<string>('')
+const ownerCardVisible = ref<boolean>(false)
+
+// 图3 继续挑战弹窗 & 设置弹窗
+const showResumeModal = ref<boolean>(false)
+const pendingStartMode = ref<string>('free')
+const showThemeModal = ref<boolean>(false)
+
+const totalAssetText = computed<string>(() : string => formatAssetValue(summary.value.totalAssetWan))
+
+const focusedBuilding = computed<ProvinceBuilding | null>(() : ProvinceBuilding | null => {
+  if (focusedBuildingId.value.length == 0) return null
+  for (let i = 0; i < PROVINCE_BUILDINGS.length; i++) {
+    if (PROVINCE_BUILDINGS[i].id == focusedBuildingId.value) {
+      return PROVINCE_BUILDINGS[i]
+    }
+  }
+  return null
+})
+
+// 相机缩放 + 精准平移（先 scale 再 translate，确保任意角落如第0排浙江也能稳稳居中，不被顶部胶囊遮挡）
+const cityCameraTransform = computed<string>(() : string => {
+  const b = focusedBuilding.value
+  if (b == null) {
+    return 'scale(1) translate(0px, 0px)'
+  }
+  const tx = Math.round((1.5 - b.col) * 86)
+  const ty = Math.round((2.6 - b.row) * 72)
+  return `scale(1.68) translate(${tx}px, ${ty}px)`
+})
+
+function isRowFocused(row : number) : boolean {
+  const b = focusedBuilding.value
+  return b != null && b.row == row
+}
+
+function getBuildingsByRow(row : number) : ProvinceBuilding[] {
+  const res : ProvinceBuilding[] = []
+  for (let i = 0; i < PROVINCE_BUILDINGS.length; i++) {
+    if (PROVINCE_BUILDINGS[i].row == row) {
+      res.push(PROVINCE_BUILDINGS[i])
+    }
+  }
+  return res
+}
+
+function getBuildingWaveTransform(b : ProvinceBuilding) : string {
+  if (focusedBuildingId.value.length > 0) {
+    if (focusedBuildingId.value == b.id) {
+      return 'translateY(0px) scale(1.04)'
+    }
+    return 'translateY(0px) scale(1)'
+  }
+  // 无操作时：从顶部第 0 排到底部第 5 排依次水波纹起伏！
+  if (cityWaveRow.value == b.row) {
+    return 'translateY(-8px) scale(1.04)'
+  }
+  if (cityWaveRow.value == b.row + 1) {
+    return 'translateY(-3px) scale(1.01)'
+  }
+  return 'translateY(0px) scale(1)'
+}
+
+function getUnlockedAvatarCount(b : ProvinceBuilding) : number {
+  // 因为只有周宝一个人玩，已解锁楼层对应的窗户全部展示周宝头像
+  const unlocked = Math.min(9, Math.max(1, summary.value.builtFloors))
+  return b.id.length > 0 ? unlocked : 1
+}
+
+function startCityWave() : void {
+  stopCityWave()
+  cityWaveTimerId = setInterval(() => {
+    if (focusedBuildingId.value.length == 0) {
+      cityWaveRow.value = (cityWaveRow.value + 1) % 9
+    }
+  }, 260)
+}
+
+function stopCityWave() : void {
+  if (cityWaveTimerId != 0) {
+    clearInterval(cityWaveTimerId)
+    cityWaveTimerId = 0
+  }
+}
+
+function onTapBuilding(b : ProvinceBuilding) : void {
+  playSfx('tap')
+  if (focusedBuildingId.value == b.id) {
+    ownerCardVisible.value = !ownerCardVisible.value
+  } else {
+    focusedBuildingId.value = b.id
+    ownerCardVisible.value = false
+  }
+}
+
+function onTapOwnerAvatar(b : ProvinceBuilding, slot : number) : void {
+  playSfx('prop')
+  focusedBuildingId.value = b.id
+  if (slot <= getUnlockedAvatarCount(b)) {
+    ownerCardVisible.value = true
+  } else {
+    uni.showToast({
+      title: '再多盖几层楼，把整栋楼都住满周宝吧 💕',
+      icon: 'none'
+    })
+  }
+}
+
+function onTapResetCenter() : void {
+  playSfx('tap')
+  focusedBuildingId.value = ''
+  ownerCardVisible.value = false
+}
+
+function onTapWhereAmI() : void {
+  playSfx('prop')
+  const curLv = Math.max(1, summary.value.builtFloors)
+  const deed = getPropertyDeedForLevel(curLv)
+  // 匹配周宝当前房产证所在省份
+  let targetId = 'hlj'
+  for (let i = 0; i < PROVINCE_BUILDINGS.length; i++) {
+    if (deed.province.indexOf(PROVINCE_BUILDINGS[i].name) >= 0) {
+      targetId = PROVINCE_BUILDINGS[i].id
+      break
+    }
+  }
+  focusedBuildingId.value = targetId
+  ownerCardVisible.value = true
+}
+
+function handleStartMode(targetMode : string) : void {
+  playSfx('tap')
+  pendingStartMode.value = targetMode
+  const saved = loadGameProgress()
+  if (saved != null) {
+    showResumeModal.value = true
+    return
+  }
+  launchFreshGame(targetMode)
+}
+
+function launchFreshGame(targetMode : string) : void {
+  const lv = targetMode == 'daily'
+    ? (summary.value.daily1ClearedToday ? 2 : 1)
+    : summary.value.freeMaxLevel
+  uni.navigateTo({
+    url: `/pages/game/game?mode=${targetMode}&level=${lv}`
+  })
+}
+
+function onConfirmResume() : void {
+  playSfx('tap')
+  showResumeModal.value = false
+  uni.navigateTo({
+    url: '/pages/game/game?resume=1'
+  })
+}
+
+function onConfirmRestartFresh() : void {
+  playSfx('tap')
+  showResumeModal.value = false
+  clearGameProgress()
+  launchFreshGame(pendingStartMode.value)
+}
+
+function selectTheme(id : string) : void {
+  playSfx('tap')
+  selectedThemeId.value = id
+  saveThemeId(id)
+}
+
+function onToggleSound() : void {
+  soundMuted.value = toggleSoundMute()
+  if (!soundMuted.value) {
+    playSfx('tap')
+  }
+}
+
+function goRecords(tab : string) : void {
+  playSfx('tap')
+  uni.navigateTo({
+    url: `/pages/records/records?tab=${tab}`
+  })
+}
+
+function initWindowMetrics() : void {
+  try {
+    const info = uni.getWindowInfo()
+    if (info.statusBarHeight > 0) {
+      statusBarHeight.value = info.statusBarHeight + 6
+    }
+  } catch (e) {
+    statusBarHeight.value = 28
+  }
+}
+
+async function refreshData() : Promise<void> {
+  summary.value = buildLocalSummary()
+  const rawBricks = getTotalEliminatedBricks()
+  // 若之前已通关过但旧版本未统计砖数，按每层至少 36 砖自动补齐，与顶部显示保持一致
+  totalBricks.value = Math.max(rawBricks, summary.value.builtFloors * 36)
+  const latest = await fetchPlayerSummary()
+  summary.value = latest
+  totalBricks.value = Math.max(rawBricks, latest.builtFloors * 36)
+}
+
+initWindowMetrics()
+
+onShow(() => {
+  selectedThemeId.value = getSavedThemeId()
+  soundMuted.value = isSoundMuted()
+  refreshData()
+  startCityWave()
+})
+
+onHide(() => {
+  stopCityWave()
+})
+
+onUnload(() => {
+  stopCityWave()
+})
+</script>
+
+<style>
+.home-page {
+  flex: 1;
+  position: relative;
+  background-color: #4CD07E;
+}
+
+.sky-band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 210px;
+  background-color: #38BDF8;
+}
+
+.sky-pink-glow {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 75px;
+  background-color: #FBCFE8;
+  opacity: 0.72;
+}
+
+.cloud-left {
+  position: absolute;
+  top: 76px;
+  left: 26px;
+  font-size: 32px;
+  opacity: 0.9;
+}
+
+.cloud-right {
+  position: absolute;
+  top: 66px;
+  right: 40px;
+  font-size: 36px;
+  opacity: 0.92;
+}
+
+.grass-band {
+  position: absolute;
+  top: 205px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #4CD07E;
+}
+
+.top-overlay {
+  padding-left: 12px;
+  padding-right: 12px;
+  z-index: 20;
+}
+
+.status-bar {
+  width: 100%;
+}
+
+.top-hud {
+  flex-direction: row;
+  align-items: center;
+}
+
+.gear-btn {
+  width: 34px;
+  height: 34px;
+  background-color: #1A1A1A;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+}
+
+.gear-icon {
+  font-size: 18px;
+}
+
+.hud-chip {
+  background-color: #1A1A1A;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 9px;
+  padding-right: 9px;
+  border-radius: 10px;
+  margin-right: 6px;
+}
+
+.hud-chip-gold {
+  background-color: #FFD166;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.hud-chip-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.hud-chip-text-dark {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.capsule-spacer {
+  flex: 1;
+}
+
+/* 中央 3D 省份楼盘视口 */
+.city-viewport {
+  flex: 1;
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.city-canvas {
+  width: 344px;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+  transition-property: transform;
+  transition-duration: 380ms;
+  transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.city-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: flex-end;
+  width: 336px;
+  padding-top: 10px;
+  margin-bottom: 2px;
+  position: relative;
+  overflow: visible;
+  z-index: 1;
+}
+
+.city-row-focused {
+  z-index: 30;
+}
+
+.building-wrap {
+  width: 78px;
+  align-items: center;
+  position: relative;
+  overflow: visible;
+  padding-top: 2px;
+  z-index: 1;
+  transition-property: transform;
+  transition-duration: 280ms;
+  transition-timing-function: ease-in-out;
+}
+
+.building-wrap-focused {
+  z-index: 40;
+}
+
+.prov-label-pill {
+  background-color: #1A1A1A;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-radius: 6px;
+  margin-bottom: 2px;
+}
+
+.prov-label-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.rank-ribbon {
+  background-color: #2563EB;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  margin-bottom: 3px;
+}
+
+.rank-ribbon-top {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.rank-ribbon-bricks {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFD166;
+}
+
+.building-body {
+  width: 66px;
+  border-radius: 6px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  overflow: hidden;
+}
+
+.bld-tall {
+  background-color: #E0F2FE;
+}
+
+.bld-mid {
+  background-color: #94A3B8;
+}
+
+.bld-house {
+  background-color: #FEF3C7;
+}
+
+.building-roof {
+  width: 100%;
+  height: 8px;
+  border-bottom-width: 2px;
+  border-bottom-style: solid;
+  border-bottom-color: #1A1A1A;
+}
+
+.roof-teal {
+  background-color: #0EA5E9;
+}
+
+.roof-sky {
+  background-color: #38BDF8;
+}
+
+.roof-slate {
+  background-color: #64748B;
+}
+
+.roof-brown {
+  background-color: #92400E;
+}
+
+.window-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  padding: 3px;
+}
+
+.win-dot {
+  width: 11px;
+  height: 7px;
+  margin: 2px;
+  border-radius: 2px;
+}
+
+.win-cyan {
+  background-color: #38BDF8;
+}
+
+.win-blue {
+  background-color: #CBD5E1;
+}
+
+.win-warm {
+  background-color: #38BDF8;
+}
+
+/* 图5 放大态：窗户显示周宝头像 */
+.avatar-window-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  padding: 2px;
+}
+
+.avatar-slot {
+  width: 16px;
+  height: 16px;
+  border-radius: 8px;
+  margin: 1px;
+  background-color: #CBD5E1;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+}
+
+.avatar-slot-active {
+  background-color: #FFE4EE;
+  border-color: #FF4D6D;
+}
+
+.avatar-emoji {
+  font-size: 10px;
+}
+
+/* 图6 业主悬浮名片 */
+.owner-card-wrap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  align-items: center;
+  justify-content: center;
+  background-color: rgba(15, 23, 42, 0.25);
+}
+
+.owner-card-3d {
+  width: 176px;
+  background-color: #FFFFFF;
+  border-radius: 14px;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  overflow: hidden;
+}
+
+.owner-red-tag {
+  background-color: #EF4444;
+  width: 100%;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  align-items: center;
+  border-bottom-width: 2px;
+  border-bottom-style: solid;
+  border-bottom-color: #1A1A1A;
+}
+
+.owner-red-tag-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.owner-blue-head {
+  width: 100%;
+  background-color: #3B82F6;
+  padding-top: 10px;
+  padding-bottom: 8px;
+  align-items: center;
+}
+
+.owner-avatar-box {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background-color: #FFE4EE;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #FFFFFF;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 5px;
+}
+
+.owner-avatar-big {
+  font-size: 32px;
+}
+
+.owner-name {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.owner-white-body {
+  width: 100%;
+  padding: 10px;
+  align-items: center;
+}
+
+.owner-city {
+  font-size: 12px;
+  font-weight: bold;
+  color: #2563EB;
+  margin-bottom: 3px;
+}
+
+.owner-sub {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.owner-bricks {
+  font-size: 18px;
+  font-weight: bold;
+  color: #EF4444;
+  margin-bottom: 4px;
+}
+
+.owner-deed-mini {
+  font-size: 10px;
+  color: #475569;
+  text-align: center;
+}
+
+/* 底部官方同款按钮区 */
+.bottom-panel {
+  padding-left: 14px;
+  padding-right: 14px;
+  padding-bottom: 24px;
+  z-index: 20;
+}
+
+.master-cloud-row {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.master-cloud {
+  background-color: #FFFFFF;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: 20px;
+  padding-right: 20px;
+  border-radius: 99px;
+  border-width: 3px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+}
+
+.master-cloud-title {
+  font-size: 16px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.master-level-tag {
+  background-color: #1A1A1A;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 99px;
+  margin-top: 2px;
+}
+
+.master-level-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFD166;
+}
+
+.mid-action-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.side-sq-btn {
+  width: 62px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  border-radius: 14px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.btn-blue {
+  background-color: #3B82F6;
+}
+
+.btn-yellow {
+  background-color: #FDE047;
+}
+
+.side-sq-icon {
+  font-size: 18px;
+}
+
+.side-sq-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.side-sq-text-dark {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.build-mode-wrap {
+  flex: 1;
+  align-items: center;
+  margin-left: 10px;
+  margin-right: 10px;
+}
+
+.build-mode-pill {
+  width: 100%;
+  background-color: #1A1A1A;
+  border-radius: 99px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-bottom-width: 4px;
+  border-bottom-style: solid;
+  border-bottom-color: #000000;
+}
+
+.build-mode-text {
+  font-size: 18px;
+  font-weight: bold;
+  color: #FDE047;
+}
+
+.build-best-tag {
+  background-color: #EF4444;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 6px;
+  margin-top: 3px;
+}
+
+.build-best-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.bottom-action-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.corner-btn {
+  width: 66px;
+  background-color: #FFFFFF;
+  border-radius: 16px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.corner-icon {
+  font-size: 20px;
+}
+
+.corner-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.daily-big-btn {
+  flex: 1;
+  margin-left: 10px;
+  margin-right: 10px;
+  background-color: #FFFFFF;
+  border-radius: 20px;
+  padding-top: 14px;
+  padding-bottom: 10px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  overflow: hidden;
+}
+
+.daily-big-text {
+  font-size: 24px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.daily-green-lip {
+  width: 85%;
+  height: 6px;
+  margin-top: 4px;
+  border-radius: 4px;
+  background-color: #BBF7D0;
+}
+
+/* 图3 继续挑战存档弹窗 */
+.modal-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(0, 0, 0, 0.58);
+  justify-content: center;
+  align-items: center;
+  padding: 28px;
+  z-index: 50;
+}
+
+.resume-modal-3d {
+  width: 100%;
+  position: relative;
+  background-color: #FFFFFF;
+  border-radius: 20px;
+  padding: 22px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 7px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.resume-top-pill {
+  background-color: #1A1A1A;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 24px;
+  padding-right: 24px;
+  border-radius: 12px;
+  margin-bottom: 18px;
+}
+
+.resume-top-text {
+  font-size: 17px;
+  font-weight: bold;
+  color: #FDE047;
+}
+
+.resume-close-btn {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+}
+
+.resume-close-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.floppy-circle {
+  width: 86px;
+  height: 86px;
+  border-radius: 43px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+
+.floppy-emoji {
+  font-size: 46px;
+}
+
+.resume-desc {
+  font-size: 15px;
+  color: #1A1A1A;
+  text-align: center;
+  line-height: 23px;
+  margin-bottom: 18px;
+}
+
+.resume-btn-red {
+  width: 86%;
+  background-color: #EF4444;
+  border-radius: 10px;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  align-items: center;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.resume-btn-red-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.resume-btn-white {
+  width: 86%;
+  background-color: #FFFFFF;
+  border-radius: 10px;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.resume-btn-white-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.setting-sub {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 10px;
+}
+
+.theme-grid {
+  flex-direction: row;
+  justify-content: space-between;
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.theme-opt {
+  flex: 1;
+  align-items: center;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  margin-left: 3px;
+  margin-right: 3px;
+  border-radius: 12px;
+  background-color: #F8FAFC;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #CBD5E1;
+}
+
+.theme-opt-active {
+  background-color: #FEF08A;
+  border-color: #1A1A1A;
+}
+
+.theme-opt-emoji {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+.theme-opt-name {
+  font-size: 10px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.setting-row-btn {
+  width: 100%;
+  background-color: #F1F5F9;
+  border-radius: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.setting-row-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+</style>

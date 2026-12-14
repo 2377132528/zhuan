@@ -1,0 +1,18 @@
+[
+  {
+    "IndexName": "idx_mode_date",
+    "MgoKeySchema": {
+      "MgoIndexKeys": [
+        {
+          "Name": "mode",
+          "Direction": "1"
+        },
+        {
+          "Name": "dateStr",
+          "Direction": "1"
+        }
+      ],
+      "MgoIsUnique": false
+    }
+  }
+]

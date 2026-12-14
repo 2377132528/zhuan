@@ -1,0 +1,338 @@
+/**
+ * 周宝的无限盖楼 · 全国房产证递升激励系统
+ * 每通关 1 关 = 盖高 1 层楼 + 领取 1 本红本本不动产权证书
+ * 地区与户型面积从高性价比小城小户型一路递升至北上广深港顶级豪宅与无限传世庄园
+ */
+
+export type PropertyDeed = {
+  level : number
+  certNo : string
+  province : string
+  city : string
+  district : string
+  community : string
+  fullAddress : string
+  layout : string
+  areaSqm : number
+  valueWan : number
+  valueText : string
+  tierName : string
+  badgeIcon : string
+}
+
+type BaseProperty = {
+  province : string
+  city : string
+  district : string
+  community : string
+  layout : string
+  areaSqm : number
+  valueWan : number
+  tierName : string
+  badgeIcon : string
+}
+
+const BASE_PROPERTIES : BaseProperty[] = [
+  {
+    province: '黑龙江',
+    city: '鹤岗市',
+    district: '兴安区',
+    community: '阳光暖居小区',
+    layout: '温馨一居室',
+    areaSqm: 38,
+    valueWan: 3.8,
+    tierName: '起步小窝',
+    badgeIcon: '🏠'
+  },
+  {
+    province: '甘肃',
+    city: '玉门市',
+    district: '新市区',
+    community: '丝路花苑',
+    layout: '向阳小两居',
+    areaSqm: 52,
+    valueWan: 6.8,
+    tierName: '起步小窝',
+    badgeIcon: '🏠'
+  },
+  {
+    province: '辽宁',
+    city: '阜新市',
+    district: '海州区',
+    community: '幸福里公寓',
+    layout: '精装两室一厅',
+    areaSqm: 68,
+    valueWan: 13.5,
+    tierName: '温馨安家',
+    badgeIcon: '🏡'
+  },
+  {
+    province: '云南',
+    city: '个旧市',
+    district: '金湖畔',
+    community: '翠湖雅筑',
+    layout: '湖景舒居三房',
+    areaSqm: 86,
+    valueWan: 28,
+    tierName: '温馨安家',
+    badgeIcon: '🏡'
+  },
+  {
+    province: '山东',
+    city: '威海乳山',
+    district: '银滩度假区',
+    community: '蔚蓝听海轩',
+    layout: '一线海景三居室',
+    areaSqm: 98,
+    valueWan: 48,
+    tierName: '度假美宅',
+    badgeIcon: '🌊'
+  },
+  {
+    province: '贵州',
+    city: '贵阳市',
+    district: '观山湖区',
+    community: '林城悦府',
+    layout: '南北通透大三居',
+    areaSqm: 115,
+    valueWan: 98,
+    tierName: '舒适改善',
+    badgeIcon: '🏢'
+  },
+  {
+    province: '湖南',
+    city: '长沙市',
+    district: '岳麓区',
+    community: '橘子洲江岸府',
+    layout: '湘江观景四居室',
+    areaSqm: 132,
+    valueWan: 178,
+    tierName: '舒适改善',
+    badgeIcon: '🏢'
+  },
+  {
+    province: '四川',
+    city: '成都市',
+    district: '锦江区',
+    community: '太古里云栖公馆',
+    layout: '空中花园大平层',
+    areaSqm: 152,
+    valueWan: 340,
+    tierName: '新一线名邸',
+    badgeIcon: '🌆'
+  },
+  {
+    province: '重庆',
+    city: '重庆市',
+    district: '渝中区',
+    community: '来福士云端官邸',
+    layout: '270°两江全景平层',
+    areaSqm: 176,
+    valueWan: 520,
+    tierName: '新一线名邸',
+    badgeIcon: '🌆'
+  },
+  {
+    province: '江苏',
+    city: '苏州市',
+    district: '工业园区',
+    community: '金鸡湖壹号院',
+    layout: '现代姑苏园林叠墅',
+    areaSqm: 205,
+    valueWan: 860,
+    tierName: '品质豪宅',
+    badgeIcon: '🏯'
+  },
+  {
+    province: '浙江',
+    city: '杭州市',
+    district: '西湖区',
+    community: '西子湖畔桃源居',
+    layout: '湖景独栋私家院落',
+    areaSqm: 242,
+    valueWan: 1680,
+    tierName: '品质豪宅',
+    badgeIcon: '🏯'
+  },
+  {
+    province: '广东',
+    city: '广州市',
+    district: '天河珠江新城',
+    community: '汇悦台天际府',
+    layout: '俯瞰小蛮腰全景豪宅',
+    areaSqm: 298,
+    valueWan: 3200,
+    tierName: '一线顶豪',
+    badgeIcon: '🏙️'
+  },
+  {
+    province: '广东',
+    city: '深圳市',
+    district: '南山后海',
+    community: '深圳湾壹号',
+    layout: '云端总裁复式大平层',
+    areaSqm: 368,
+    valueWan: 6200,
+    tierName: '一线顶豪',
+    badgeIcon: '🏙️'
+  },
+  {
+    province: '上海',
+    city: '上海市',
+    district: '浦东陆家嘴',
+    community: '汤臣一品',
+    layout: '黄浦江一线江景顶豪',
+    areaSqm: 434,
+    valueWan: 12800,
+    tierName: '传世顶豪',
+    badgeIcon: '💎'
+  },
+  {
+    province: '北京',
+    city: '北京市',
+    district: '西城什刹海',
+    community: '紫禁传世四合院',
+    layout: '三进私家园林府邸',
+    areaSqm: 580,
+    valueWan: 26000,
+    tierName: '传世顶豪',
+    badgeIcon: '👑'
+  },
+  {
+    province: '香港',
+    city: '中国香港',
+    district: '太平山顶',
+    community: '白加道半山庄园',
+    layout: '维港无敌海景独栋城堡',
+    areaSqm: 760,
+    valueWan: 48000,
+    tierName: '巅峰楼王',
+    badgeIcon: '🏰'
+  }
+]
+
+const INFINITE_LANDMARKS : BaseProperty[] = [
+  {
+    province: '上海',
+    city: '上海市',
+    district: '外滩黄金湾',
+    community: '陆家嘴云顶天宫',
+    layout: '整层星空空中庄园',
+    areaSqm: 920,
+    valueWan: 68000,
+    tierName: '传世楼王',
+    badgeIcon: '👑'
+  },
+  {
+    province: '北京',
+    city: '北京市',
+    district: '长安街核心',
+    community: '京华御景传世府',
+    layout: '藏品级王府大院',
+    areaSqm: 1080,
+    valueWan: 88000,
+    tierName: '传世楼王',
+    badgeIcon: '👑'
+  },
+  {
+    province: '海南',
+    city: '三亚市',
+    district: '亚龙湾外海',
+    community: '周宝专属私人海岛',
+    layout: '360°环海私人庄园',
+    areaSqm: 1280,
+    valueWan: 118000,
+    tierName: '海岛之主',
+    badgeIcon: '🏝️'
+  },
+  {
+    province: '广东',
+    city: '深圳市',
+    district: '前海湾之巅',
+    community: '湾区皇冠天际行宫',
+    layout: '双层停机坪云端宫殿',
+    areaSqm: 1500,
+    valueWan: 150000,
+    tierName: '终极楼王',
+    badgeIcon: '🏰'
+  }
+]
+
+export function formatAssetValue(valueWan : number) : string {
+  if (valueWan <= 0) {
+    return '¥0万'
+  }
+  if (valueWan >= 10000) {
+    const yi = Math.round((valueWan / 10000) * 100) / 100
+    return `¥${yi}亿`
+  }
+  const rounded = Math.round(valueWan * 10) / 10
+  return `¥${rounded}万`
+}
+
+function padCertNo(lv : number) : string {
+  if (lv < 10) return `000${lv}`
+  if (lv < 100) return `00${lv}`
+  if (lv < 1000) return `0${lv}`
+  return `${lv}`
+}
+
+/**
+ * 根据通关楼层/关卡号（1..∞）生成对应房产证
+ */
+export function getPropertyDeedForLevel(level : number) : PropertyDeed {
+  const safeLv = Math.max(1, level)
+  if (safeLv <= BASE_PROPERTIES.length) {
+    const base = BASE_PROPERTIES[safeLv - 1]
+    return {
+      level: safeLv,
+      certNo: `周宝不动产权第 ${padCertNo(safeLv)} 号`,
+      province: base.province,
+      city: base.city,
+      district: base.district,
+      community: base.community,
+      fullAddress: `${base.province} · ${base.city} · ${base.district} · ${base.community}`,
+      layout: `${base.areaSqm}㎡ ${base.layout}`,
+      areaSqm: base.areaSqm,
+      valueWan: base.valueWan,
+      valueText: formatAssetValue(base.valueWan),
+      tierName: base.tierName,
+      badgeIcon: base.badgeIcon
+    }
+  }
+
+  // 超过 16 关：无限递升传世楼王
+  const extraIdx = safeLv - BASE_PROPERTIES.length - 1
+  const cycle = Math.floor(extraIdx / INFINITE_LANDMARKS.length) + 1
+  const template = INFINITE_LANDMARKS[extraIdx % INFINITE_LANDMARKS.length]
+  const area = template.areaSqm + cycle * 120
+  const valWan = Math.round(template.valueWan * (1 + cycle * 0.35))
+  const communityName = `${template.community} · 尊享第${cycle}期`
+
+  return {
+    level: safeLv,
+    certNo: `周宝不动产权第 ${padCertNo(safeLv)} 号`,
+    province: template.province,
+    city: template.city,
+    district: template.district,
+    community: communityName,
+    fullAddress: `${template.province} · ${template.city} · ${template.district} · ${communityName}`,
+    layout: `${area}㎡ ${template.layout}`,
+    areaSqm: area,
+    valueWan: valWan,
+    valueText: formatAssetValue(valWan),
+    tierName: template.tierName,
+    badgeIcon: template.badgeIcon
+  }
+}
+
+/**
+ * 计算前 N 层楼所有房产证累计总资产估值
+ */
+export function computeTotalAssetWan(clearedFloors : number) : number {
+  let sum = 0
+  for (let lv = 1; lv <= clearedFloors; lv++) {
+    sum += getPropertyDeedForLevel(lv).valueWan
+  }
+  return sum
+}

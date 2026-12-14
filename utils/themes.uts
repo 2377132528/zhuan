@@ -1,0 +1,142 @@
+/**
+ * 砖块主题皮肤配置（内置 4 套主题，无需外链图片，秒加载）
+ */
+
+export type TileVisual = {
+  icon : string
+  bg : string
+  border : string
+}
+
+export type BrickTheme = {
+  id : string
+  name : string
+  preview : string
+  tiles : TileVisual[]
+}
+
+export const BRICK_THEMES : BrickTheme[] = [
+  {
+    id: 'fruit',
+    name: '甜蜜水果',
+    preview: '🍓',
+    tiles: [
+      { icon: '🍓', bg: '#FFE8EE', border: '#FFB3C6' },
+      { icon: '🍑', bg: '#FFEFE5', border: '#FFC2A3' },
+      { icon: '🍋', bg: '#FFFBE0', border: '#F5DF7B' },
+      { icon: '🥝', bg: '#ECF9E6', border: '#A7DF94' },
+      { icon: '🍇', bg: '#F4ECFF', border: '#CDB2F8' },
+      { icon: '🍊', bg: '#FFF1DE', border: '#FFBE76' },
+      { icon: '🍉', bg: '#FFE8EC', border: '#FF9EB5' },
+      { icon: '🍍', bg: '#FFF8D6', border: '#F6D55C' },
+      { icon: '🍒', bg: '#FFE4E8', border: '#FF8DA1' },
+      { icon: '🫐', bg: '#E8F0FF', border: '#A3C4FF' },
+      { icon: '🍌', bg: '#FFFBE6', border: '#F7E08B' },
+      { icon: '🍐', bg: '#F1FBE8', border: '#B9E69B' },
+      { icon: '🥭', bg: '#FFF0DC', border: '#FFB76B' },
+      { icon: '🥥', bg: '#F6F2EC', border: '#D7C6B3' },
+      { icon: '🍎', bg: '#FFE6E6', border: '#FF9E9E' },
+      { icon: '🍈', bg: '#E9FAEE', border: '#99E0B3' }
+    ]
+  },
+  {
+    id: 'animal',
+    name: '软萌动物',
+    preview: '🐱',
+    tiles: [
+      { icon: '🐱', bg: '#FFF1E2', border: '#FFC48C' },
+      { icon: '🐶', bg: '#F7EFE6', border: '#D9BC9E' },
+      { icon: '🐰', bg: '#FFEBF2', border: '#FFB5CF' },
+      { icon: '🐼', bg: '#F2F4F7', border: '#C7CFD9' },
+      { icon: '🦊', bg: '#FFEDE0', border: '#FFA973' },
+      { icon: '🐨', bg: '#EEF2F7', border: '#B9C7D9' },
+      { icon: '🐸', bg: '#E8F9EA', border: '#97DF9F' },
+      { icon: '🐷', bg: '#FFE8F0', border: '#FFAEC9' },
+      { icon: '🐥', bg: '#FFFADF', border: '#F6DC78' },
+      { icon: '🦄', bg: '#F4ECFF', border: '#CFAEFB' },
+      { icon: '🐯', bg: '#FFF2DC', border: '#FFC36B' },
+      { icon: '🐮', bg: '#F4F4F4', border: '#CECECE' },
+      { icon: '🐙', bg: '#FFE9EE', border: '#FFA2B8' },
+      { icon: '🦋', bg: '#E6F4FF', border: '#94CEFF' },
+      { icon: '🐝', bg: '#FFF8D8', border: '#F5D462' },
+      { icon: '🐢', bg: '#E9F8EE', border: '#94DCAF' }
+    ]
+  },
+  {
+    id: 'dessert',
+    name: '甜品下午茶',
+    preview: '🍰',
+    tiles: [
+      { icon: '🍰', bg: '#FFEBF0', border: '#FFB3C6' },
+      { icon: '🧁', bg: '#F6ECFF', border: '#D3B2FA' },
+      { icon: '🍩', bg: '#FFEEE6', border: '#FFBAA0' },
+      { icon: '🍪', bg: '#F9EFE2', border: '#DFBF95' },
+      { icon: '🍫', bg: '#F2E7E1', border: '#C9A896' },
+      { icon: '🍬', bg: '#E8F7FF', border: '#9CD8FA' },
+      { icon: '🍭', bg: '#FFE8F3', border: '#FFA8D2' },
+      { icon: '🍮', bg: '#FFF8DB', border: '#F5D66F' },
+      { icon: '🍨', bg: '#FFF0F5', border: '#FFBCD3' },
+      { icon: '🧋', bg: '#F7EDE2', border: '#D9B996' },
+      { icon: '🥐', bg: '#FFF2DF', border: '#F8C684' },
+      { icon: '🥞', bg: '#FFF4E0', border: '#F5CB86' },
+      { icon: '🧇', bg: '#FBF0DC', border: '#E4C284' },
+      { icon: '🍡', bg: '#EFF9EC', border: '#AEE0A3' },
+      { icon: '🍦', bg: '#EAF5FF', border: '#A5D3FF' },
+      { icon: '🥧', bg: '#FBECE2', border: '#E6B79A' }
+    ]
+  },
+  {
+    id: 'classic',
+    name: '经典国潮风',
+    preview: '🀄',
+    tiles: [
+      { icon: '🀄', bg: '#FFF0F0', border: '#F0A1A1' },
+      { icon: '🧧', bg: '#FFE8E6', border: '#F59B95' },
+      { icon: '🏮', bg: '#FFF1E5', border: '#F7B482' },
+      { icon: '🎋', bg: '#EAF7EC', border: '#9BD6A4' },
+      { icon: '🌸', bg: '#FFEBF2', border: '#F7B0C9' },
+      { icon: '🌙', bg: '#EEF2FF', border: '#AABBF7' },
+      { icon: '⭐', bg: '#FFF9DF', border: '#F2D672' },
+      { icon: '💎', bg: '#E6F7FF', border: '#8FD4F5' },
+      { icon: '🍀', bg: '#E9F8EE', border: '#94DBAC' },
+      { icon: '🎀', bg: '#FFE9F0', border: '#F7A8C2' },
+      { icon: '🔔', bg: '#FFF6DE', border: '#F0CE75' },
+      { icon: '🎈', bg: '#FFEAE8', border: '#F5A29B' },
+      { icon: '🎁', bg: '#F3ECFF', border: '#C7ACF7' },
+      { icon: '👑', bg: '#FFF7D8', border: '#F0CC65' },
+      { icon: '🧸', bg: '#F7EDE4', border: '#D9B99C' },
+      { icon: '💌', bg: '#FFEBF0', border: '#F7A8BE' }
+    ]
+  }
+]
+
+const THEME_STORAGE_KEY = 'zhoubao_selected_theme'
+
+export function getSavedThemeId() : string {
+  try {
+    const val = uni.getStorageSync(THEME_STORAGE_KEY)
+    if (typeof val == 'string' && val.length > 0) {
+      return val as string
+    }
+  } catch (e) {
+    // ignore
+  }
+  return 'fruit'
+}
+
+export function saveThemeId(themeId : string) : void {
+  try {
+    uni.setStorageSync(THEME_STORAGE_KEY, themeId)
+  } catch (e) {
+    // ignore
+  }
+}
+
+export function getThemeById(themeId : string) : BrickTheme {
+  for (let i = 0; i < BRICK_THEMES.length; i++) {
+    if (BRICK_THEMES[i].id == themeId) {
+      return BRICK_THEMES[i]
+    }
+  }
+  return BRICK_THEMES[0]
+}

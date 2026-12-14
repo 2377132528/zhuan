@@ -1,0 +1,9 @@
+{
+  "name": "zhoubao-game",
+  "version": "1.0.0",
+  "description": "周宝的砖了个砖云对象服务",
+  "main": "index.obj.js",
+  "extensions": {
+    "uni-cloud-jql": {}
+  }
+}

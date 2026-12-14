@@ -1,0 +1,58 @@
+/**
+ * 游戏打击感音效控制器（基于本地 static/audio/*.wav，零网络延迟）
+ */
+
+const MUTE_STORAGE_KEY = 'zhoubao_sound_muted_v1'
+
+let isMutedCache : boolean = false
+let initialized : boolean = false
+
+function ensureInit() : void {
+  if (initialized) return
+  initialized = true
+  try {
+    const val = uni.getStorageSync(MUTE_STORAGE_KEY)
+    if (typeof val == 'boolean') {
+      isMutedCache = val as boolean
+    }
+  } catch (e) {
+    isMutedCache = false
+  }
+}
+
+export function isSoundMuted() : boolean {
+  ensureInit()
+  return isMutedCache
+}
+
+export function toggleSoundMute() : boolean {
+  ensureInit()
+  isMutedCache = !isMutedCache
+  try {
+    uni.setStorageSync(MUTE_STORAGE_KEY, isMutedCache)
+  } catch (e) {
+    // ignore
+  }
+  return isMutedCache
+}
+
+export function playSfx(name : string) : void {
+  ensureInit()
+  if (isMutedCache) {
+    return
+  }
+  try {
+    const ctx = uni.createInnerAudioContext()
+    ctx.src = `/static/audio/${name}.wav`
+    ctx.volume = 0.85
+    ctx.onEnded(() => {
+      ctx.destroy()
+    })
+    ctx.onError(() => {
+      ctx.destroy()
+    })
+    ctx.play()
+  } catch (e) {
+    // ignore audio failures on unsupported environments
+  }
+}

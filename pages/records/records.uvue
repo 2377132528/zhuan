@@ -1,0 +1,467 @@
+<template>
+  <view class="records-page">
+    <!-- 顶部资产汇总卡片 -->
+    <view class="summary-card-cartoon">
+      <view class="sum-col">
+        <text class="sum-num">{{ summary.builtFloors }} 层</text>
+        <text class="sum-label">已盖楼层</text>
+      </view>
+      <view class="sum-divider"></view>
+      <view class="sum-col">
+        <text class="sum-num-red">{{ totalAssetText }}</text>
+        <text class="sum-label">房产总估值</text>
+      </view>
+      <view class="sum-divider"></view>
+      <view class="sum-col">
+        <text class="sum-num">{{ summary.totalPraises }}</text>
+        <text class="sum-label">夸夸语录</text>
+      </view>
+    </view>
+
+    <!-- 3 Tab 切换 -->
+    <view class="tab-bar">
+      <view
+        class="tab-item"
+        :class="activeTab == 'deeds' ? 'tab-active' : ''"
+        @click="activeTab = 'deeds'"
+      >
+        <text class="tab-text" :class="activeTab == 'deeds' ? 'tab-text-active' : ''">🏛️ 房产证柜</text>
+      </view>
+      <view
+        class="tab-item"
+        :class="activeTab == 'praises' ? 'tab-active' : ''"
+        @click="activeTab = 'praises'"
+      >
+        <text class="tab-text" :class="activeTab == 'praises' ? 'tab-text-active' : ''">💌 夸夸收藏</text>
+      </view>
+      <view
+        class="tab-item"
+        :class="activeTab == 'clears' ? 'tab-active' : ''"
+        @click="activeTab = 'clears'"
+      >
+        <text class="tab-text" :class="activeTab == 'clears' ? 'tab-text-active' : ''">🏆 战绩</text>
+      </view>
+    </view>
+
+    <!-- Tab 1：红本本房产证陈列柜 -->
+    <scroll-view v-if="activeTab == 'deeds'" class="list-scroll" scroll-y="true">
+      <view class="next-preview-card">
+        <text class="next-preview-title">🔓 下一层待解锁（第 {{ nextDeed.level }} 层）</text>
+        <text class="next-preview-body">{{ nextDeed.fullAddress }} · {{ nextDeed.layout }}（估值 {{ nextDeed.valueText }}）</text>
+      </view>
+
+      <view v-if="deedList.length == 0" class="empty-box">
+        <text class="empty-emoji">🏛️</text>
+        <text class="empty-text">还没有领到房产证呢，快去通关拿下第一本鹤岗房产证吧！</text>
+      </view>
+
+      <view v-for="deed in deedList" :key="deed.level" class="deed-card-3d">
+        <view class="deed-head">
+          <text class="deed-head-title">🏛️ 不动产权证书 · 第 {{ deed.level }} 层</text>
+          <text class="deed-head-tier">{{ deed.badgeIcon }} {{ deed.tierName }}</text>
+        </view>
+        <text class="deed-no">{{ deed.certNo }}</text>
+        <text class="deed-addr">{{ deed.fullAddress }}</text>
+        <view class="deed-foot">
+          <text class="deed-layout">{{ deed.layout }}</text>
+          <text class="deed-val">{{ deed.valueText }}</text>
+        </view>
+      </view>
+    </scroll-view>
+
+    <!-- Tab 2：夸夸语录列表 -->
+    <scroll-view v-else-if="activeTab == 'praises'" class="list-scroll" scroll-y="true">
+      <view v-if="praiseList.length == 0" class="empty-box">
+        <text class="empty-emoji">💌</text>
+        <text class="empty-text">还没有夸夸记录呢，快去游戏里夸夸对象领道具吧~</text>
+      </view>
+      <view v-for="item in praiseList" :key="item.id" class="praise-card-cartoon">
+        <view class="praise-header">
+          <view class="prop-tag">
+            <text class="prop-tag-text">兑换了【{{ item.propName }}】</text>
+          </view>
+          <text class="time-text">{{ formatTime(item.createdAt) }}</text>
+        </view>
+        <text class="praise-content">“{{ item.content }}”</text>
+        <text v-if="item.levelTitle.length > 0" class="level-sub">{{ item.levelTitle }}</text>
+      </view>
+    </scroll-view>
+
+    <!-- Tab 3：通关战绩列表 -->
+    <scroll-view v-else class="list-scroll" scroll-y="true">
+      <view v-if="clearList.length == 0" class="empty-box">
+        <text class="empty-emoji">🏆</text>
+        <text class="empty-text">还没有通关记录，快去挑战第一局吧！</text>
+      </view>
+      <view v-for="rec in clearList" :key="rec.id" class="clear-card-cartoon">
+        <view class="clear-left">
+          <text class="clear-title">第 {{ rec.floorNumber }} 层 · {{ rec.deedCity.length > 0 ? rec.deedCity : '砖块通关' }}</text>
+          <text class="time-text">{{ formatTime(rec.createdAt) }}</text>
+        </view>
+        <view class="clear-right">
+          <text class="clear-metric">⏱ {{ formatSec(rec.durationSec) }}</text>
+          <text class="clear-steps">{{ rec.steps }} 步</text>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { ref, computed } from 'vue'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import {
+  PropertyDeed,
+  getPropertyDeedForLevel,
+  formatAssetValue
+} from '../../utils/real-estate.uts'
+import {
+  PlayerSummary,
+  ClearRecord,
+  PraiseRecord,
+  buildLocalSummary,
+  fetchPlayerSummary,
+  loadLocalRecords,
+  fetchPraiseList,
+  formatDuration,
+  formatTimestamp
+} from '../../utils/cloud-service.uts'
+
+const activeTab = ref<string>('deeds')
+const summary = ref<PlayerSummary>(buildLocalSummary())
+const praiseList = ref<PraiseRecord[]>([])
+const clearList = ref<ClearRecord[]>([])
+
+const totalAssetText = computed<string>(() : string => {
+  return formatAssetValue(summary.value.totalAssetWan)
+})
+
+const nextDeed = computed<PropertyDeed>(() : PropertyDeed => {
+  return getPropertyDeedForLevel(summary.value.builtFloors + 1)
+})
+
+const deedList = computed<PropertyDeed[]>(() : PropertyDeed[] => {
+  const list : PropertyDeed[] = []
+  const count = summary.value.builtFloors
+  for (let lv = count; lv >= 1; lv--) {
+    list.push(getPropertyDeedForLevel(lv))
+  }
+  return list
+})
+
+function formatSec(sec : number) : string {
+  return formatDuration(sec)
+}
+
+function formatTime(ts : number) : string {
+  return formatTimestamp(ts)
+}
+
+async function loadData() : Promise<void> {
+  clearList.value = loadLocalRecords()
+  summary.value = await fetchPlayerSummary()
+  praiseList.value = await fetchPraiseList()
+}
+
+onLoad((options : OnLoadOptions) => {
+  const tab = options['tab']
+  if (typeof tab == 'string' && (tab == 'deeds' || tab == 'praises' || tab == 'clears')) {
+    activeTab.value = tab as string
+  }
+})
+
+onShow(() => {
+  loadData()
+})
+</script>
+
+<style>
+.records-page {
+  flex: 1;
+  background-color: #4CD07E;
+  padding: 14px;
+}
+
+.summary-card-cartoon {
+  flex-direction: row;
+  align-items: center;
+  background-color: #FFFFFF;
+  border-radius: 18px;
+  padding-top: 14px;
+  padding-bottom: 14px;
+  margin-bottom: 12px;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.sum-col {
+  flex: 1;
+  align-items: center;
+}
+
+.sum-num {
+  font-size: 18px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 3px;
+}
+
+.sum-num-red {
+  font-size: 18px;
+  font-weight: bold;
+  color: #EF4444;
+  margin-bottom: 3px;
+}
+
+.sum-label {
+  font-size: 11px;
+  color: #64748B;
+  font-weight: bold;
+}
+
+.sum-divider {
+  width: 2px;
+  height: 26px;
+  background-color: #E2E8F0;
+}
+
+.tab-bar {
+  flex-direction: row;
+  background-color: #1A1A1A;
+  border-radius: 14px;
+  padding: 4px;
+  margin-bottom: 12px;
+}
+
+.tab-item {
+  flex: 1;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  border-radius: 10px;
+  align-items: center;
+}
+
+.tab-active {
+  background-color: #FDE047;
+}
+
+.tab-text {
+  font-size: 12px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+.tab-text-active {
+  color: #1A1A1A;
+}
+
+.list-scroll {
+  flex: 1;
+}
+
+.next-preview-card {
+  background-color: #FEF9C3;
+  border-radius: 14px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.next-preview-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #B45309;
+  margin-bottom: 4px;
+}
+
+.next-preview-body {
+  font-size: 12px;
+  color: #1A1A1A;
+  font-weight: bold;
+}
+
+.empty-box {
+  align-items: center;
+  padding-top: 44px;
+  padding-bottom: 44px;
+  background-color: rgba(255, 255, 255, 0.85);
+  border-radius: 18px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  padding-left: 20px;
+  padding-right: 20px;
+}
+
+.empty-emoji {
+  font-size: 40px;
+  margin-bottom: 10px;
+}
+
+.empty-text {
+  font-size: 13px;
+  color: #334155;
+  text-align: center;
+  font-weight: bold;
+}
+
+.deed-card-3d {
+  background-color: #B91C1C;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.deed-head {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.deed-head-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FDE68A;
+}
+
+.deed-head-tier {
+  font-size: 11px;
+  color: #FEF3C7;
+  font-weight: bold;
+}
+
+.deed-no {
+  font-size: 11px;
+  color: #FCA5A5;
+  margin-bottom: 6px;
+}
+
+.deed-addr {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+  margin-bottom: 6px;
+}
+
+.deed-foot {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.deed-layout {
+  font-size: 12px;
+  color: #FED7AA;
+}
+
+.deed-val {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FDE68A;
+}
+
+.praise-card-cartoon {
+  background-color: #FFFFFF;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.praise-header {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.prop-tag {
+  background-color: #F43F5E;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 8px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.prop-tag-text {
+  font-size: 11px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+.time-text {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.praise-content {
+  font-size: 15px;
+  color: #1A1A1A;
+  font-weight: bold;
+  line-height: 22px;
+  margin-bottom: 6px;
+}
+
+.level-sub {
+  font-size: 11px;
+  color: #64748B;
+}
+
+.clear-card-cartoon {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  background-color: #FFFFFF;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.clear-left {
+  flex: 1;
+}
+
+.clear-title {
+  font-size: 14px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 4px;
+}
+
+.clear-right {
+  align-items: flex-end;
+}
+
+.clear-metric {
+  font-size: 14px;
+  font-weight: bold;
+  color: #10B981;
+  margin-bottom: 2px;
+}
+
+.clear-steps {
+  font-size: 12px;
+  color: #64748B;
+}
+</style>

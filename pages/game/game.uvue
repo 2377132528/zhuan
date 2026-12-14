@@ -1,0 +1,2090 @@
+<template>
+  <view class="game-page">
+    <view class="status-bar" :style="{ height: statusBarHeight + 'px' }"></view>
+
+    <!-- 顶部栏：避开右侧微信胶囊按钮 -->
+    <view class="top-bar">
+      <view class="nav-btn-cartoon" @click="goBack">
+        <text class="nav-btn-text">← 返回</text>
+      </view>
+      <view class="title-pill-cartoon">
+        <text class="level-title">{{ levelConfig.title }}</text>
+        <text class="next-deed-mini">目标：{{ nextDeedPreview }}</text>
+      </view>
+      <view class="capsule-safe-spacer"></view>
+    </view>
+
+    <!-- HUD 信息条 + 工具按钮 -->
+    <view class="hud-row">
+      <view class="hud-pill-cartoon">
+        <text class="hud-text">🧱 {{ remainingCount }}</text>
+      </view>
+      <view class="hud-pill-cartoon">
+        <text class="hud-text">👣 {{ steps }}</text>
+      </view>
+      <view class="hud-pill-cartoon">
+        <text class="hud-text">⏱ {{ timeText }}</text>
+      </view>
+      <view class="tool-btn-cartoon" @click="onToggleMute">
+        <text class="tool-btn-text">{{ soundMuted ? '🔇' : '🔊' }}</text>
+      </view>
+      <view class="tool-btn-cartoon" @click="cycleTheme">
+        <text class="tool-btn-text">{{ currentTheme.preview }}</text>
+      </view>
+      <view class="tool-btn-cartoon" @click="confirmRestart">
+        <text class="tool-btn-text">🔄</text>
+      </view>
+    </view>
+
+    <!-- 连消 / 提示动态提示条 -->
+    <view class="banner-slot">
+      <view v-if="comboBanner.length > 0" class="combo-pill-cartoon">
+        <text class="combo-text">{{ comboBanner }}</text>
+      </view>
+      <view v-else-if="hintBanner.length > 0" class="hint-pill-cartoon">
+        <text class="hint-text">💡 {{ hintBanner }}</text>
+      </view>
+      <view v-else class="sub-tip-pill">
+        <text class="sub-tip">{{ levelConfig.subtitle }}</text>
+      </view>
+    </view>
+
+    <!-- 3D 卡通棋盘区域（震屏 + 中心向外3D水波纹浪峰 + 打击粒子层） -->
+    <view class="board-outer">
+      <view
+        class="board-frame-cartoon"
+        :style="{ transform: 'translate(' + shakeX + 'px, ' + shakeY + 'px)' }"
+      >
+        <view
+          class="board-stage"
+          :style="{ width: boardWidth + 'px', height: boardHeight + 'px' }"
+          @touchmove.stop.prevent="onBoardTouchMove"
+          @touchend="onBoardTouchEnd"
+          @touchcancel="onBoardTouchEnd"
+        >
+          <!-- 底层棋盘格底纹 -->
+          <view
+            v-for="slot in slotList"
+            :key="slot.key"
+            class="slot-cell"
+            :style="{
+              left: slot.left + 'px',
+              top: slot.top + 'px',
+              width: tileSize + 'px',
+              height: tileSize + 'px'
+            }"
+          ></view>
+
+          <!-- 3D 立体砖块层 -->
+          <view
+            v-for="tile in renderTiles"
+            :key="tile.key"
+            class="brick-tile-3d"
+            :class="tile.extraClass"
+            :style="{
+              left: tile.left + 'px',
+              top: tile.top + 'px',
+              width: tileSize + 'px',
+              height: tileSize + 'px',
+              backgroundColor: tile.bg,
+              borderColor: tile.border,
+              borderBottomColor: tile.borderBottom,
+              opacity: tile.opacityVal,
+              transform: tile.tileTransform
+            }"
+            @touchstart.stop="onTileTouchStart($event, tile.row, tile.col)"
+          >
+            <view class="brick-gloss"></view>
+            <text class="brick-icon" :style="{ fontSize: iconFontSize + 'px' }">{{ tile.icon }}</text>
+          </view>
+
+          <!-- 格斗打击感：冲击波光环层 -->
+          <view
+            v-for="ring in burstRings"
+            :key="ring.id"
+            class="burst-ring"
+            :style="{
+              left: ring.left + 'px',
+              top: ring.top + 'px',
+              width: tileSize + 'px',
+              height: tileSize + 'px',
+              borderColor: ring.color,
+              opacity: ring.expanded ? 0 : 0.95,
+              transform: ring.expanded ? 'scale(2.2)' : 'scale(0.45)'
+            }"
+          ></view>
+
+          <!-- 格斗打击感：爆裂粒子层 -->
+          <view
+            v-for="p in particles"
+            :key="p.id"
+            class="fx-particle"
+            :style="{
+              left: (p.flying ? p.endX : p.startX) + 'px',
+              top: (p.flying ? p.endY : p.startY) + 'px',
+              width: p.size + 'px',
+              height: p.size + 'px',
+              backgroundColor: p.color,
+              opacity: p.flying ? 0 : 1,
+              transform: p.flying ? 'scale(0.2) rotate(180deg)' : 'scale(1.2) rotate(0deg)'
+            }"
+          ></view>
+
+          <!-- 打击感浮字 -->
+          <view
+            v-for="ft in hitFloats"
+            :key="ft.id"
+            class="hit-float"
+            :style="{
+              left: ft.x + 'px',
+              top: (ft.rising ? ft.y - 36 : ft.y) + 'px',
+              opacity: ft.rising ? 0 : 1,
+              transform: ft.rising ? 'scale(1.25)' : 'scale(0.85)'
+            }"
+          >
+            <text class="hit-float-text">{{ ft.text }}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 底部 3D 卡通免费道具栏（绝不裁剪，带底部安全区留白） -->
+    <view class="props-bar">
+      <view class="prop-btn-3d prop-blue" @click="onPropTap('undo')">
+        <view class="prop-tag-inner" :class="propsInv.undo > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
+          <text class="prop-tag-text">{{ propsInv.undo > 0 ? 'x' + propsInv.undo.toString() : '夸夸领' }}</text>
+        </view>
+        <text class="prop-emoji">↩️</text>
+        <text class="prop-name">撤回</text>
+      </view>
+
+      <view class="prop-btn-3d prop-gold" @click="onPropTap('hint')">
+        <view class="prop-tag-inner" :class="propsInv.hint > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
+          <text class="prop-tag-text">{{ propsInv.hint > 0 ? 'x' + propsInv.hint.toString() : '夸夸领' }}</text>
+        </view>
+        <text class="prop-emoji">💡</text>
+        <text class="prop-name">提示</text>
+      </view>
+
+      <view class="prop-btn-3d prop-purple" @click="onPropTap('shuffle')">
+        <view class="prop-tag-inner" :class="propsInv.shuffle > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
+          <text class="prop-tag-text">{{ propsInv.shuffle > 0 ? 'x' + propsInv.shuffle.toString() : '夸夸领' }}</text>
+        </view>
+        <text class="prop-emoji">🔀</text>
+        <text class="prop-name">洗牌</text>
+      </view>
+
+      <view class="prop-btn-3d prop-rose" @click="onPropTap('eliminate')">
+        <view class="prop-tag-inner" :class="propsInv.eliminate > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
+          <text class="prop-tag-text">{{ propsInv.eliminate > 0 ? 'x' + propsInv.eliminate.toString() : '夸夸领' }}</text>
+        </view>
+        <text class="prop-emoji">🪄</text>
+        <text class="prop-name">消一对</text>
+      </view>
+    </view>
+
+    <!-- 🌿 图4 同款绿色斜格过场加载页 -->
+    <view v-if="showLoadingOverlay" class="loading-overlay">
+      <view class="loading-bg-grid">
+        <view v-for="idx in 20" :key="idx" class="loading-diamond"></view>
+      </view>
+      <view class="loading-center">
+        <text class="loading-sparkle">✨   ✦</text>
+        <view class="loading-mascot-circle">
+          <text class="loading-mascot-emoji">🐑</text>
+        </view>
+        <text class="loading-text">正在为周宝铺设 3D 砖块...</text>
+      </view>
+    </view>
+
+    <!-- 💌 夸夸换道具弹窗 -->
+    <view v-if="showPraiseModal" class="modal-mask" @click="closePraiseModal">
+      <view class="modal-card-cartoon" @click.stop>
+        <view class="modal-top-pill">
+          <text class="modal-top-pill-text">夸夸领【{{ pendingPropName }}】</text>
+        </view>
+        <text class="praise-desc">想白嫖免费道具？先真诚夸夸你对象一句吧！敷衍或复读可是不给过的哦 😉</text>
+
+        <textarea
+          class="praise-input"
+          v-model="praiseInput"
+          placeholder="例如：对象天下第一帅，做的砖了个砖比原版还好玩！"
+          :maxlength="120"
+        ></textarea>
+
+        <text v-if="praiseError.length > 0" class="praise-error">{{ praiseError }}</text>
+
+        <view class="modal-btn-row">
+          <view class="modal-cancel-btn" @click="closePraiseModal">
+            <text class="modal-cancel-text">先不领了</text>
+          </view>
+          <view class="modal-btn-gap"></view>
+          <view class="modal-submit-btn-cartoon" @click="submitPraiseAndClaim">
+            <text class="modal-submit-text">夸完领道具 🎁</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 🏛️ 通关盖楼 · 领取烫金红本房产证弹窗 -->
+    <view v-if="showVictoryModal" class="modal-mask">
+      <view class="modal-card-cartoon victory-card">
+        <view class="modal-top-pill">
+          <text class="modal-top-pill-text">🏗️ 周宝大厦又盖高 1 层！</text>
+        </view>
+        <text class="victory-title">恭喜领取新房产证 🎉</text>
+        <text class="victory-sub-meta">本关用时 {{ timeText }} · 共 {{ steps }} 步</text>
+
+        <view class="deed-book-3d">
+          <view class="deed-top-row">
+            <text class="deed-emblem">🏛️ 不动产权证书</text>
+            <view class="deed-tier-pill">
+              <text class="deed-tier-text">{{ earnedDeed.badgeIcon }} {{ earnedDeed.tierName }}</text>
+            </view>
+          </view>
+          <text class="deed-cert-no">{{ earnedDeed.certNo }}</text>
+          <view class="deed-divider"></view>
+          <text class="deed-line">权 利 人：周宝（及永远宠她的对象）</text>
+          <text class="deed-line">房产坐落：{{ earnedDeed.fullAddress }}</text>
+          <text class="deed-line">户型面积：{{ earnedDeed.layout }}</text>
+          <view class="deed-bottom-row">
+            <text class="deed-floor-tag">第 {{ earnedDeed.level }} 层楼产证</text>
+            <text class="deed-price">估值 {{ earnedDeed.valueText }}</text>
+          </view>
+        </view>
+
+        <view class="love-note-box">
+          <text class="love-note-label">💌 对象留的通关夸奖：</text>
+          <text class="love-note-text">{{ victoryLoveNote }}</text>
+        </view>
+
+        <view class="victory-primary-btn-cartoon" @click="onVictoryNext">
+          <text class="victory-primary-text">{{ victoryNextBtnText }}</text>
+        </view>
+        <view class="victory-secondary-btn" @click="goBack">
+          <text class="victory-secondary-text">返回楼盘首页</text>
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<script setup lang="uts">
+import { ref, computed } from 'vue'
+import { onLoad, onUnload } from '@dcloudio/uni-app'
+import {
+  Pos,
+  LevelConfig,
+  PushPlan,
+  HintMove,
+  getLevelConfig,
+  getTodaySeed,
+  generateBoard,
+  cloneGrid,
+  countRemainingTiles,
+  canDirectMatch,
+  findDirectMatchInDirection,
+  buildPushPlan,
+  computePushVisualOffsets,
+  simulateSlideMove,
+  findAvailableMove,
+  findAnyPair,
+  shuffleRemainingTiles
+} from '../../utils/game-engine.uts'
+import {
+  BRICK_THEMES,
+  BrickTheme,
+  getSavedThemeId,
+  saveThemeId,
+  getThemeById
+} from '../../utils/themes.uts'
+import {
+  DEFAULT_VICTORY_MESSAGES,
+  COMBO_TEXTS,
+  getPropDisplayName,
+  validatePraise
+} from '../../utils/praise-validator.uts'
+import {
+  PropertyDeed,
+  getPropertyDeedForLevel
+} from '../../utils/real-estate.uts'
+import {
+  PropInventory,
+  loadProps,
+  saveProps,
+  getLastPraiseText,
+  loadLocalRecords,
+  saveGameProgress,
+  clearGameProgress,
+  loadGameProgress,
+  addEliminatedBricks,
+  submitClearRecord,
+  submitPraiseRecord,
+  fetchPlayerSummary,
+  formatDuration
+} from '../../utils/cloud-service.uts'
+import {
+  isSoundMuted,
+  toggleSoundMute,
+  playSfx
+} from '../../utils/sound.uts'
+
+type SlotItem = {
+  key : string
+  left : number
+  top : number
+}
+
+type RenderTile = {
+  key : string
+  row : number
+  col : number
+  left : number
+  top : number
+  icon : string
+  bg : string
+  border : string
+  borderBottom : string
+  extraClass : string
+  opacityVal : number
+  tileTransform : string
+}
+
+type DragDelta = {
+  dx : number
+  dy : number
+}
+
+type BurstRing = {
+  id : number
+  left : number
+  top : number
+  color : string
+  expanded : boolean
+}
+
+type FxParticle = {
+  id : number
+  startX : number
+  startY : number
+  endX : number
+  endY : number
+  size : number
+  color : string
+  flying : boolean
+}
+
+type HitFloat = {
+  id : number
+  x : number
+  y : number
+  text : string
+  rising : boolean
+}
+
+const PARTICLE_COLORS : string[] = [
+  '#FFD166', '#FF4D6D', '#00E5FF', '#A78BFA', '#FF9F1C', '#FFFFFF'
+]
+
+const statusBarHeight = ref<number>(28)
+const mode = ref<string>('free')
+const level = ref<number>(1)
+const levelConfig = ref<LevelConfig>(getLevelConfig('free', 1))
+const soundMuted = ref<boolean>(isSoundMuted())
+const showLoadingOverlay = ref<boolean>(true)
+
+const themeId = ref<string>(getSavedThemeId())
+const currentTheme = computed<BrickTheme>(() : BrickTheme => getThemeById(themeId.value))
+
+// 棋盘尺寸自适应
+const cellStep = ref<number>(42)
+const tileGap = ref<number>(5)
+const tileSize = computed<number>(() : number => Math.max(24, cellStep.value - tileGap.value))
+const iconFontSize = computed<number>(() : number => Math.max(16, Math.floor(tileSize.value * 0.56)))
+const boardWidth = computed<number>(() : number => levelConfig.value.cols * cellStep.value + tileGap.value)
+const boardHeight = computed<number>(() : number => levelConfig.value.rows * cellStep.value + tileGap.value)
+
+// 核心状态
+const grid = ref<number[][]>([])
+const undoStack = ref<number[][][]>([])
+const selectedPos = ref<Pos | null>(null)
+const hintMove = ref<HintMove | null>(null)
+const hintBanner = ref<string>('')
+
+const steps = ref<number>(0)
+const elapsedSec = ref<number>(0)
+const comboCount = ref<number>(0)
+const lastMatchAt = ref<number>(0)
+const comboBanner = ref<string>('')
+const isCleared = ref<boolean>(false)
+
+// 中心向外 3D 水波纹浪峰进场状态
+const rippleWaveStep = ref<number>(-2)
+let rippleTimerId : number = 0
+let loadingTimerId : number = 0
+
+// 格斗打击感：震屏 & 粒子 & 冲击波 & 浮字
+const shakeX = ref<number>(0)
+const shakeY = ref<number>(0)
+const burstRings = ref<BurstRing[]>([])
+const particles = ref<FxParticle[]>([])
+const hitFloats = ref<HitFloat[]>([])
+let fxSeed : number = 1
+
+// 道具库存
+const propsInv = ref<PropInventory>(loadProps())
+
+// 夸夸换道具弹窗
+const showPraiseModal = ref<boolean>(false)
+const pendingPropKey = ref<string>('')
+const praiseInput = ref<string>('')
+const praiseError = ref<string>('')
+
+// 通关红本房产证弹窗
+const showVictoryModal = ref<boolean>(false)
+const victoryMessagesPool = ref<string[]>(DEFAULT_VICTORY_MESSAGES)
+const victoryLoveNote = ref<string>(DEFAULT_VICTORY_MESSAGES[0])
+const earnedDeed = ref<PropertyDeed>(getPropertyDeedForLevel(1))
+const currentFloorBase = ref<number>(loadLocalRecords().length)
+
+// 拖拽状态
+const isDragging = ref<boolean>(false)
+const dragStartRow = ref<number>(-1)
+const dragStartCol = ref<number>(-1)
+const dragStartX = ref<number>(0)
+const dragStartY = ref<number>(0)
+const dragLastDx = ref<number>(0)
+const dragLastDy = ref<number>(0)
+const dragLocked = ref<boolean>(false)
+const activePlan = ref<PushPlan | null>(null)
+const dragOffsetCells = ref<number>(0)
+const dragVisualMap = ref<Map<string, DragDelta>>(new Map<string, DragDelta>())
+
+let timerId : number = 0
+let comboTimerId : number = 0
+
+const remainingCount = computed<number>(() : number => countRemainingTiles(grid.value))
+const timeText = computed<string>(() : string => formatDuration(elapsedSec.value))
+const pendingPropName = computed<string>(() : string => getPropDisplayName(pendingPropKey.value))
+
+const nextDeedPreview = computed<string>(() : string => {
+  const nextD = getPropertyDeedForLevel(currentFloorBase.value + 1)
+  return `第${nextD.level}层 · ${nextD.city}${nextD.areaSqm}㎡`
+})
+
+const victoryNextBtnText = computed<string>(() : string => {
+  if (mode.value == 'daily' && level.value == 1) {
+    return '挑战每日第 2 关 · 再盖 1 层 🔥'
+  }
+  const nextLv = mode.value == 'daily' ? currentFloorBase.value + 1 : level.value + 1
+  const nextDeed = getPropertyDeedForLevel(currentFloorBase.value + 1)
+  return `继续第 ${nextLv} 关 · 冲刺${nextDeed.city}房产证 🏗️`
+})
+
+const slotList = computed<SlotItem[]>(() : SlotItem[] => {
+  const list : SlotItem[] = []
+  const rows = levelConfig.value.rows
+  const cols = levelConfig.value.cols
+  const step = cellStep.value
+  const gap = tileGap.value
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      list.push({
+        key: `s_${r}_${c}`,
+        left: c * step + gap,
+        top: r * step + gap
+      })
+    }
+  }
+  return list
+})
+
+const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
+  const list : RenderTile[] = []
+  const g = grid.value
+  const rows = g.length
+  const cols = rows > 0 ? g[0].length : 0
+  const centerR = (rows - 1) / 2.0
+  const centerC = (cols - 1) / 2.0
+  const wave = rippleWaveStep.value
+
+  const step = cellStep.value
+  const gap = tileGap.value
+  const theme = currentTheme.value
+  const sel = selectedPos.value
+  const h = hintMove.value
+  const vMap = dragVisualMap.value
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const typeId = g[r][c]
+      if (typeId <= 0) {
+        continue
+      }
+      const visual = theme.tiles[(typeId - 1) % theme.tiles.length]
+      let dx = 0
+      let dy = 0
+      const delta = vMap.get(`${r}_${c}`)
+      if (delta != null) {
+        dx = delta.dx
+        dy = delta.dy
+      }
+
+      const dist = Math.sqrt((r - centerR) * (r - centerR) + (c - centerC) * (c - centerC))
+      const ringIdx = Math.floor(dist * 1.1)
+
+      let extraClass = ''
+      let opacityVal = 1
+      let tileTransform = 'scale(1) translateY(0px)'
+
+      if (wave < ringIdx) {
+        // 尚未被中心水波纹扫到：隐藏在下方蓄势
+        opacityVal = 0
+        tileTransform = 'scale(0.12) translateY(22px)'
+      } else if (wave == ringIdx) {
+        // 浪峰波顶！高高弹起 + 放大 + 金色高光，水波纹肉眼极其震撼
+        opacityVal = 1
+        extraClass = 'brick-wave-crest'
+        tileTransform = 'scale(1.24) translateY(-12px)'
+      } else {
+        // 已落位，处理选中/提示/拖拽状态
+        if (sel != null && sel.row == r && sel.col == c) {
+          extraClass = 'brick-selected'
+          tileTransform = 'scale(1.09) translateY(-4px)'
+        } else if (
+          h != null &&
+          ((h.from.row == r && h.from.col == c) || (h.to.row == r && h.to.col == c))
+        ) {
+          extraClass = 'brick-hint'
+          tileTransform = 'scale(1.07) translateY(-3px)'
+        } else if (dx != 0 || dy != 0) {
+          extraClass = 'brick-dragging'
+          tileTransform = 'scale(1.05) translateY(-2px)'
+        }
+      }
+
+      list.push({
+        key: `t_${r}_${c}`,
+        row: r,
+        col: c,
+        left: c * step + gap + dx,
+        top: r * step + gap + dy,
+        icon: visual.icon,
+        bg: visual.bg,
+        border: '#1A1A1A',
+        borderBottom: visual.border,
+        extraClass: extraClass,
+        opacityVal: opacityVal,
+        tileTransform: tileTransform
+      })
+    }
+  }
+  return list
+})
+
+function computeBoardMetrics() : void {
+  try {
+    const info = uni.getWindowInfo()
+    statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 6 : 28
+    const availW = info.windowWidth - 36
+    const availH = info.windowHeight - statusBarHeight.value - 295
+    const maxStepByW = Math.floor((availW - tileGap.value) / levelConfig.value.cols)
+    const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows)
+    const best = Math.min(maxStepByW, maxStepByH, 50)
+    cellStep.value = Math.max(28, best)
+  } catch (e) {
+    cellStep.value = 38
+  }
+}
+
+function stopRippleTimer() : void {
+  if (rippleTimerId != 0) {
+    clearInterval(rippleTimerId)
+    rippleTimerId = 0
+  }
+}
+
+/**
+ * 中心向四周 3D 水波纹浪峰铺开动画（带浪峰隆起与回落）
+ */
+function playCenterRippleIntro() : void {
+  stopRippleTimer()
+  rippleWaveStep.value = -2
+  const rows = levelConfig.value.rows
+  const cols = levelConfig.value.cols
+  const maxRing = Math.ceil(Math.sqrt(rows * rows + cols * cols) * 0.65) + 3
+
+  setTimeout(() => {
+    playSfx('prop')
+    rippleWaveStep.value = 0
+    rippleTimerId = setInterval(() => {
+      rippleWaveStep.value += 1
+      if (rippleWaveStep.value >= maxRing) {
+        stopRippleTimer()
+      }
+    }, 78)
+  }, 120)
+}
+
+function triggerScreenShake(intense : boolean) : void {
+  const amp = intense ? 5 : 3
+  shakeX.value = amp
+  shakeY.value = -amp + 1
+  setTimeout(() => {
+    shakeX.value = -amp
+    shakeY.value = amp - 1
+  }, 40)
+  setTimeout(() => {
+    shakeX.value = Math.floor(amp / 2)
+    shakeY.value = 0
+  }, 85)
+  setTimeout(() => {
+    shakeX.value = 0
+    shakeY.value = 0
+  }, 130)
+}
+
+function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
+  const step = cellStep.value
+  const gap = tileGap.value
+  const half = tileSize.value / 2.0
+
+  const coords : Pos[] = [p1, p2]
+  const newRings : BurstRing[] = []
+  const newParticles : FxParticle[] = []
+
+  for (let i = 0; i < coords.length; i++) {
+    const pos = coords[i]
+    const left = pos.col * step + gap
+    const top = pos.row * step + gap
+    const cx = left + half
+    const cy = top + half
+
+    newRings.push({
+      id: fxSeed++,
+      left: left,
+      top: top,
+      color: combo >= 2 ? '#FFD166' : '#FF4D6D',
+      expanded: false
+    })
+
+    const countPerTile = combo >= 2 ? 9 : 7
+    for (let k = 0; k < countPerTile; k++) {
+      const angle = (Math.PI * 2 * k) / countPerTile + (i * 0.4)
+      const dist = (combo >= 2 ? 54 : 40) + ((k % 3) * 10)
+      const pSize = (k % 2 == 0) ? 9 : 6
+      newParticles.push({
+        id: fxSeed++,
+        startX: cx - pSize / 2,
+        startY: cy - pSize / 2,
+        endX: cx + Math.cos(angle) * dist - pSize / 2,
+        endY: cy + Math.sin(angle) * dist - pSize / 2,
+        size: pSize,
+        color: PARTICLE_COLORS[(k + combo + i * 2) % PARTICLE_COLORS.length],
+        flying: false
+      })
+    }
+  }
+
+  const midX = ((p1.col + p2.col) / 2.0) * step + gap
+  const midY = ((p1.row + p2.row) / 2.0) * step + gap
+  const hitText = combo >= 4
+    ? `👑 暴击 x${combo}!`
+    : (combo >= 2 ? `⚡ ${combo}连击!` : '💥 HIT!')
+  const floatId = fxSeed++
+  const newFloat : HitFloat = {
+    id: floatId,
+    x: Math.max(8, Math.min(boardWidth.value - 90, midX - 18)),
+    y: Math.max(12, midY),
+    text: hitText,
+    rising: false
+  }
+
+  burstRings.value = burstRings.value.concat(newRings)
+  particles.value = particles.value.concat(newParticles)
+  hitFloats.value = hitFloats.value.concat([newFloat])
+
+  setTimeout(() => {
+    const rIds = new Set<number>()
+    for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
+    const pIds = new Set<number>()
+    for (let i = 0; i < newParticles.length; i++) pIds.add(newParticles[i].id)
+
+    burstRings.value = burstRings.value.map((item : BurstRing) : BurstRing => {
+      if (rIds.has(item.id)) {
+        return { id: item.id, left: item.left, top: item.top, color: item.color, expanded: true }
+      }
+      return item
+    })
+    particles.value = particles.value.map((item : FxParticle) : FxParticle => {
+      if (pIds.has(item.id)) {
+        return {
+          id: item.id,
+          startX: item.startX,
+          startY: item.startY,
+          endX: item.endX,
+          endY: item.endY,
+          size: item.size,
+          color: item.color,
+          flying: true
+        }
+      }
+      return item
+    })
+    hitFloats.value = hitFloats.value.map((item : HitFloat) : HitFloat => {
+      if (item.id == floatId) {
+        return { id: item.id, x: item.x, y: item.y, text: item.text, rising: true }
+      }
+      return item
+    })
+  }, 20)
+
+  setTimeout(() => {
+    const rIds = new Set<number>()
+    for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
+    const pIds = new Set<number>()
+    for (let i = 0; i < newParticles.length; i++) pIds.add(newParticles[i].id)
+
+    burstRings.value = burstRings.value.filter((item : BurstRing) : boolean => !rIds.has(item.id))
+    particles.value = particles.value.filter((item : FxParticle) : boolean => !pIds.has(item.id))
+    hitFloats.value = hitFloats.value.filter((item : HitFloat) : boolean => item.id != floatId)
+  }, 460)
+}
+
+function stopTimer() : void {
+  if (timerId != 0) {
+    clearInterval(timerId)
+    timerId = 0
+  }
+}
+
+function startTimer(initialSec : number) : void {
+  stopTimer()
+  elapsedSec.value = initialSec
+  timerId = setInterval(() => {
+    if (!isCleared.value && !showPraiseModal.value && !showLoadingOverlay.value) {
+      elapsedSec.value += 1
+    }
+  }, 1000)
+}
+
+function persistCurrentProgress() : void {
+  if (isCleared.value || countRemainingTiles(grid.value) == 0) {
+    clearGameProgress()
+    return
+  }
+  saveGameProgress({
+    mode: mode.value,
+    level: level.value,
+    grid: grid.value,
+    steps: steps.value,
+    elapsedSec: elapsedSec.value,
+    savedAt: Date.now()
+  })
+}
+
+function initLevel(targetMode : string, targetLevel : number, customSeed : number, useLoading : boolean) : void {
+  mode.value = targetMode
+  level.value = targetLevel
+  levelConfig.value = getLevelConfig(targetMode, targetLevel)
+  currentFloorBase.value = loadLocalRecords().length
+  computeBoardMetrics()
+
+  const seed = customSeed > 0
+    ? customSeed
+    : (targetMode == 'daily' ? getTodaySeed(targetLevel) : targetLevel * 7919 + 1314)
+
+  grid.value = generateBoard(levelConfig.value, seed)
+  undoStack.value = []
+  selectedPos.value = null
+  hintMove.value = null
+  hintBanner.value = ''
+  steps.value = 0
+  comboCount.value = 0
+  comboBanner.value = ''
+  isCleared.value = false
+  showVictoryModal.value = false
+  burstRings.value = []
+  particles.value = []
+  hitFloats.value = []
+  resetDragState()
+  rippleWaveStep.value = -2
+  startTimer(0)
+
+  if (useLoading) {
+    showLoadingOverlay.value = true
+    if (loadingTimerId != 0) clearTimeout(loadingTimerId)
+    loadingTimerId = setTimeout(() => {
+      showLoadingOverlay.value = false
+      playCenterRippleIntro()
+    }, 620)
+  } else {
+    showLoadingOverlay.value = false
+    playCenterRippleIntro()
+  }
+}
+
+function restoreSavedLevel() : boolean {
+  const saved = loadGameProgress()
+  if (saved == null) return false
+  mode.value = saved.mode
+  level.value = saved.level
+  levelConfig.value = getLevelConfig(saved.mode, saved.level)
+  currentFloorBase.value = loadLocalRecords().length
+  computeBoardMetrics()
+
+  grid.value = saved.grid
+  undoStack.value = []
+  selectedPos.value = null
+  hintMove.value = null
+  hintBanner.value = ''
+  steps.value = saved.steps
+  comboCount.value = 0
+  comboBanner.value = ''
+  isCleared.value = false
+  showVictoryModal.value = false
+  resetDragState()
+  rippleWaveStep.value = -2
+  startTimer(saved.elapsedSec)
+
+  showLoadingOverlay.value = true
+  if (loadingTimerId != 0) clearTimeout(loadingTimerId)
+  loadingTimerId = setTimeout(() => {
+    showLoadingOverlay.value = false
+    playCenterRippleIntro()
+  }, 550)
+  return true
+}
+
+function resetDragState() : void {
+  isDragging.value = false
+  dragStartRow.value = -1
+  dragStartCol.value = -1
+  dragLastDx.value = 0
+  dragLastDy.value = 0
+  dragLocked.value = false
+  activePlan.value = null
+  dragOffsetCells.value = 0
+  dragVisualMap.value = new Map<string, DragDelta>()
+}
+
+function pushUndoSnapshot() : void {
+  undoStack.value.push(cloneGrid(grid.value))
+  if (undoStack.value.length > 30) {
+    undoStack.value.shift()
+  }
+}
+
+function triggerMatchEffects(p1 : Pos, p2 : Pos) : void {
+  addEliminatedBricks(2)
+  try {
+    uni.vibrateShort({})
+  } catch (e) {
+    // ignore
+  }
+  const now = Date.now()
+  if (now - lastMatchAt.value <= 4200) {
+    comboCount.value += 1
+  } else {
+    comboCount.value = 1
+  }
+  lastMatchAt.value = now
+
+  playSfx(comboCount.value >= 2 ? 'combo' : 'match')
+  triggerScreenShake(comboCount.value >= 2)
+  spawnMatchImpactFx(p1, p2, comboCount.value)
+
+  if (comboCount.value >= 2) {
+    const idx = Math.min(COMBO_TEXTS.length - 1, comboCount.value - 2)
+    comboBanner.value = `🔥 ${comboCount.value} 连击 · ${COMBO_TEXTS[idx]}`
+    if (comboTimerId != 0) {
+      clearTimeout(comboTimerId)
+    }
+    comboTimerId = setTimeout(() => {
+      comboBanner.value = ''
+    }, 1800)
+  }
+}
+
+function checkPostMoveState() : void {
+  hintMove.value = null
+  hintBanner.value = ''
+  selectedPos.value = null
+
+  const left = countRemainingTiles(grid.value)
+  if (left == 0) {
+    clearGameProgress()
+    handleVictory()
+    return
+  }
+
+  persistCurrentProgress()
+
+  const nextMove = findAvailableMove(grid.value)
+  if (nextMove == null) {
+    uni.showToast({
+      title: '陷入死局啦，快用【洗牌】或【消一对】破局！',
+      icon: 'none',
+      duration: 2400
+    })
+  }
+}
+
+async function handleVictory() : Promise<void> {
+  isCleared.value = true
+  stopTimer()
+  playSfx('win')
+
+  const deed = await submitClearRecord(mode.value, level.value, steps.value, elapsedSec.value)
+  earnedDeed.value = deed
+  currentFloorBase.value = deed.level
+
+  const pool = victoryMessagesPool.value.length > 0 ? victoryMessagesPool.value : DEFAULT_VICTORY_MESSAGES
+  const pickIdx = Math.floor(Math.random() * pool.length)
+  victoryLoveNote.value = pool[pickIdx]
+  showVictoryModal.value = true
+}
+
+function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
+  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value) {
+    return
+  }
+  if (e.touches.length == 0) {
+    return
+  }
+  const t = e.touches[0]
+  isDragging.value = true
+  dragStartRow.value = r
+  dragStartCol.value = c
+  dragStartX.value = t.clientX
+  dragStartY.value = t.clientY
+  dragLastDx.value = 0
+  dragLastDy.value = 0
+  dragLocked.value = false
+  activePlan.value = null
+  dragOffsetCells.value = 0
+  dragVisualMap.value = new Map<string, DragDelta>()
+}
+
+function onBoardTouchMove(e : TouchEvent) : void {
+  if (!isDragging.value || e.touches.length == 0) {
+    return
+  }
+  const t = e.touches[0]
+  const dx = t.clientX - dragStartX.value
+  const dy = t.clientY - dragStartY.value
+  dragLastDx.value = dx
+  dragLastDy.value = dy
+  const absX = Math.abs(dx)
+  const absY = Math.abs(dy)
+
+  if (!dragLocked.value) {
+    if (absX < 10 && absY < 10) {
+      return
+    }
+    let dr = 0
+    let dc = 0
+    if (absX >= absY) {
+      dc = dx > 0 ? 1 : -1
+    } else {
+      dr = dy > 0 ? 1 : -1
+    }
+    dragLocked.value = true
+    activePlan.value = buildPushPlan(grid.value, dragStartRow.value, dragStartCol.value, dr, dc)
+  }
+
+  const plan = activePlan.value
+  if (plan == null) {
+    return
+  }
+
+  // 当该方向没有空位但紧邻/直连就是同图案砖块时，给一个轻盈的 6px 碰撞反馈位移！
+  if (plan.maxSteps <= 0) {
+    dragOffsetCells.value = 0
+    const directPartner = findDirectMatchInDirection(grid.value, dragStartRow.value, dragStartCol.value, plan.dr, plan.dc)
+    const nextMap = new Map<string, DragDelta>()
+    if (directPartner != null) {
+      const nudge = Math.min(8, Math.max(0, plan.dr != 0 ? (dy * plan.dr) : (dx * plan.dc)) * 0.35)
+      nextMap.set(`${dragStartRow.value}_${dragStartCol.value}`, {
+        dx: nudge * plan.dc,
+        dy: nudge * plan.dr
+      })
+    }
+    dragVisualMap.value = nextMap
+    return
+  }
+
+  const rawPx = plan.dr != 0 ? (dy * plan.dr) : (dx * plan.dc)
+  const offsetCells = Math.max(0, Math.min(plan.maxSteps, rawPx / cellStep.value))
+  dragOffsetCells.value = offsetCells
+
+  const offsets = computePushVisualOffsets(plan, offsetCells)
+  const nextMap = new Map<string, DragDelta>()
+  for (let i = 0; i < offsets.length; i++) {
+    const item = offsets[i]
+    nextMap.set(`${item.row}_${item.col}`, {
+      dx: item.deltaCells * plan.dc * cellStep.value,
+      dy: item.deltaCells * plan.dr * cellStep.value
+    })
+  }
+  dragVisualMap.value = nextMap
+}
+
+function handleTapTile(r : number, c : number) : void {
+  if (r < 0 || c < 0 || grid.value[r][c] <= 0) {
+    return
+  }
+  const sel = selectedPos.value
+  if (sel == null) {
+    playSfx('tap')
+    selectedPos.value = { row: r, col: c }
+    return
+  }
+  if (sel.row == r && sel.col == c) {
+    playSfx('tap')
+    selectedPos.value = null
+    return
+  }
+  if (canDirectMatch(grid.value, sel.row, sel.col, r, c)) {
+    pushUndoSnapshot()
+    const next = cloneGrid(grid.value)
+    next[sel.row][sel.col] = 0
+    next[r][c] = 0
+    grid.value = next
+    steps.value += 1
+    triggerMatchEffects(sel, { row: r, col: c })
+    checkPostMoveState()
+  } else {
+    playSfx('tap')
+    selectedPos.value = { row: r, col: c }
+  }
+}
+
+function onBoardTouchEnd() : void {
+  if (!isDragging.value) {
+    return
+  }
+  const sr = dragStartRow.value
+  const sc = dragStartCol.value
+  const locked = dragLocked.value
+  const plan = activePlan.value
+  const offset = dragOffsetCells.value
+  const swipePx = plan != null
+    ? (plan.dr != 0 ? (dragLastDy.value * plan.dr) : (dragLastDx.value * plan.dc))
+    : 0
+
+  resetDragState()
+
+  if (!locked) {
+    handleTapTile(sr, sc)
+    return
+  }
+
+  if (plan == null) {
+    return
+  }
+
+  // 情况 1：有空位且推动 >= 1 格，先按整排推砖落位判定
+  const moveSteps = Math.round(offset)
+  if (plan.maxSteps > 0 && moveSteps >= 1) {
+    const sim = simulateSlideMove(grid.value, plan, moveSteps)
+    if (sim.matched && sim.partnerPos != null) {
+      pushUndoSnapshot()
+      sim.newGrid[sim.movedPos.row][sim.movedPos.col] = 0
+      sim.newGrid[sim.partnerPos.row][sim.partnerPos.col] = 0
+      grid.value = sim.newGrid
+      steps.value += 1
+      triggerMatchEffects(sim.movedPos, sim.partnerPos)
+      checkPostMoveState()
+      return
+    }
+  }
+
+  // 情况 2：紧贴着无空位（或同方向直连）的两个相同砖块，朝对方方向滑动直接消除！
+  if (swipePx >= 12) {
+    const directPartner = findDirectMatchInDirection(grid.value, sr, sc, plan.dr, plan.dc)
+    if (directPartner != null) {
+      pushUndoSnapshot()
+      const next = cloneGrid(grid.value)
+      next[sr][sc] = 0
+      next[directPartner.row][directPartner.col] = 0
+      grid.value = next
+      steps.value += 1
+      triggerMatchEffects({ row: sr, col: sc }, directPartner)
+      checkPostMoveState()
+      return
+    }
+  }
+
+  if (moveSteps >= 1) {
+    playSfx('bounce')
+    uni.showToast({
+      title: '滑过去没对齐相同砖块，弹回原位啦~',
+      icon: 'none',
+      duration: 950
+    })
+  }
+}
+
+// ---------- 道具系统 & 夸夸换道具 ----------
+
+function getPropCount(key : string) : number {
+  if (key == 'undo') return propsInv.value.undo
+  if (key == 'hint') return propsInv.value.hint
+  if (key == 'shuffle') return propsInv.value.shuffle
+  if (key == 'eliminate') return propsInv.value.eliminate
+  return 0
+}
+
+function changePropCount(key : string, delta : number) : void {
+  const next : PropInventory = {
+    undo: propsInv.value.undo,
+    hint: propsInv.value.hint,
+    shuffle: propsInv.value.shuffle,
+    eliminate: propsInv.value.eliminate
+  }
+  if (key == 'undo') next.undo = Math.max(0, next.undo + delta)
+  if (key == 'hint') next.hint = Math.max(0, next.hint + delta)
+  if (key == 'shuffle') next.shuffle = Math.max(0, next.shuffle + delta)
+  if (key == 'eliminate') next.eliminate = Math.max(0, next.eliminate + delta)
+  propsInv.value = next
+  saveProps(next)
+}
+
+function onPropTap(key : string) : void {
+  if (isCleared.value) {
+    return
+  }
+  if (key == 'undo' && undoStack.value.length == 0) {
+    uni.showToast({ title: '还没有可以撤回的步骤哦', icon: 'none' })
+    return
+  }
+
+  if (getPropCount(key) > 0) {
+    executeProp(key)
+  } else {
+    playSfx('tap')
+    pendingPropKey.value = key
+    praiseInput.value = ''
+    praiseError.value = ''
+    showPraiseModal.value = true
+  }
+}
+
+function closePraiseModal() : void {
+  showPraiseModal.value = false
+  pendingPropKey.value = ''
+  praiseError.value = ''
+}
+
+async function submitPraiseAndClaim() : Promise<void> {
+  const lastText = getLastPraiseText()
+  const check = validatePraise(praiseInput.value, lastText)
+  if (!check.passed) {
+    playSfx('bounce')
+    praiseError.value = check.message
+    return
+  }
+
+  const key = pendingPropKey.value
+  const propName = getPropDisplayName(key)
+  const cleanPraise = praiseInput.value.trim()
+
+  changePropCount(key, 1)
+  showPraiseModal.value = false
+  praiseError.value = ''
+
+  uni.showToast({
+    title: check.message,
+    icon: 'none',
+    duration: 1800
+  })
+
+  submitPraiseRecord(cleanPraise, key, propName, levelConfig.value.title)
+  executeProp(key)
+}
+
+function executeProp(key : string) : void {
+  if (key == 'undo') {
+    if (undoStack.value.length == 0) {
+      uni.showToast({ title: '没有可撤回的步骤', icon: 'none' })
+      return
+    }
+    const prev = undoStack.value.pop()
+    if (prev != null) {
+      playSfx('prop')
+      changePropCount('undo', -1)
+      grid.value = prev
+      selectedPos.value = null
+      hintMove.value = null
+      hintBanner.value = ''
+      persistCurrentProgress()
+      uni.showToast({ title: '已撤回上一步 ↩️', icon: 'none' })
+    }
+    return
+  }
+
+  if (key == 'hint') {
+    const move = findAvailableMove(grid.value)
+    if (move == null) {
+      uni.showToast({ title: '当前已无可行解，建议用【洗牌】哦', icon: 'none' })
+      return
+    }
+    playSfx('prop')
+    changePropCount('hint', -1)
+    hintMove.value = move
+    hintBanner.value = move.desc
+    return
+  }
+
+  if (key == 'shuffle') {
+    if (remainingCount.value <= 2) {
+      uni.showToast({ title: '只剩最后一对啦，直接消掉吧！', icon: 'none' })
+      return
+    }
+    changePropCount('shuffle', -1)
+    pushUndoSnapshot()
+    grid.value = shuffleRemainingTiles(grid.value)
+    selectedPos.value = null
+    hintMove.value = null
+    hintBanner.value = ''
+    persistCurrentProgress()
+    playCenterRippleIntro()
+    uni.showToast({ title: '3D 水波纹重新洗牌 🔀', icon: 'none' })
+    return
+  }
+
+  if (key == 'eliminate') {
+    const pair = findAnyPair(grid.value)
+    if (pair.length < 2) {
+      return
+    }
+    changePropCount('eliminate', -1)
+    pushUndoSnapshot()
+    const next = cloneGrid(grid.value)
+    next[pair[0].row][pair[0].col] = 0
+    next[pair[1].row][pair[1].col] = 0
+    grid.value = next
+    steps.value += 1
+    triggerMatchEffects(pair[0], pair[1])
+    checkPostMoveState()
+  }
+}
+
+function onToggleMute() : void {
+  soundMuted.value = toggleSoundMute()
+  if (!soundMuted.value) {
+    playSfx('tap')
+  }
+  uni.showToast({
+    title: soundMuted.value ? '音效已静音 🔇' : '打击音效已开启 🔊',
+    icon: 'none',
+    duration: 1000
+  })
+}
+
+function cycleTheme() : void {
+  playSfx('tap')
+  let idx = 0
+  for (let i = 0; i < BRICK_THEMES.length; i++) {
+    if (BRICK_THEMES[i].id == themeId.value) {
+      idx = i
+      break
+    }
+  }
+  const nextTheme = BRICK_THEMES[(idx + 1) % BRICK_THEMES.length]
+  themeId.value = nextTheme.id
+  saveThemeId(nextTheme.id)
+  uni.showToast({
+    title: `皮肤：${nextTheme.name}`,
+    icon: 'none',
+    duration: 1000
+  })
+}
+
+function confirmRestart() : void {
+  playSfx('tap')
+  uni.showModal({
+    title: '重新开始本关？',
+    content: '棋盘会重新全铺满并以 3D 水波纹展开，已领道具保留',
+    confirmColor: '#10B981',
+    success: (res) => {
+      if (res.confirm) {
+        clearGameProgress()
+        const seed = mode.value == 'daily' ? getTodaySeed(level.value) : Date.now() % 1000000
+        initLevel(mode.value, level.value, seed, false)
+      }
+    }
+  })
+}
+
+function onVictoryNext() : void {
+  playSfx('tap')
+  if (mode.value == 'daily' && level.value == 1) {
+    initLevel('daily', 2, 0, true)
+  } else if (mode.value == 'daily') {
+    initLevel('free', currentFloorBase.value + 1, 0, true)
+  } else {
+    initLevel('free', level.value + 1, 0, true)
+  }
+}
+
+function goBack() : void {
+  persistCurrentProgress()
+  stopTimer()
+  stopRippleTimer()
+  uni.navigateBack({
+    fail: () => {
+      uni.reLaunch({ url: '/pages/index/index' })
+    }
+  })
+}
+
+async function loadCloudMessages() : Promise<void> {
+  const s = await fetchPlayerSummary()
+  if (s.victoryMessages.length > 0) {
+    victoryMessagesPool.value = s.victoryMessages
+  }
+}
+
+onLoad((options : OnLoadOptions) => {
+  const resumeFlag = options['resume']
+  if (typeof resumeFlag == 'string' && resumeFlag == '1') {
+    if (restoreSavedLevel()) {
+      loadCloudMessages()
+      return
+    }
+  }
+
+  const m = options['mode']
+  const lv = options['level']
+  const parsedMode = typeof m == 'string' && (m as string).length > 0 ? (m as string) : 'free'
+  let parsedLv = 1
+  if (typeof lv == 'string' && (lv as string).length > 0) {
+    const n = parseInt(lv as string)
+    if (!isNaN(n) && n >= 1) {
+      parsedLv = n
+    }
+  }
+  initLevel(parsedMode, parsedLv, 0, true)
+  loadCloudMessages()
+})
+
+onUnload(() => {
+  persistCurrentProgress()
+  stopTimer()
+  stopRippleTimer()
+  if (loadingTimerId != 0) {
+    clearTimeout(loadingTimerId)
+    loadingTimerId = 0
+  }
+  if (comboTimerId != 0) {
+    clearTimeout(comboTimerId)
+    comboTimerId = 0
+  }
+})
+</script>
+
+<style>
+.game-page {
+  flex: 1;
+  background-color: #4CD07E;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-bottom: 24px;
+}
+
+.status-bar {
+  width: 100%;
+}
+
+.top-bar {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.nav-btn-cartoon {
+  background-color: #FFFFFF;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 14px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.nav-btn-text {
+  font-size: 12px;
+  color: #1A1A1A;
+  font-weight: bold;
+}
+
+.title-pill-cartoon {
+  flex: 1;
+  margin-left: 8px;
+  background-color: #1A1A1A;
+  border-radius: 14px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 10px;
+  padding-right: 10px;
+}
+
+.level-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: #FFD166;
+}
+
+.next-deed-mini {
+  font-size: 10px;
+  color: #FFFFFF;
+}
+
+.capsule-safe-spacer {
+  width: 96px;
+}
+
+.hud-row {
+  flex-direction: row;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.hud-pill-cartoon {
+  flex: 1;
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  margin-right: 6px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.hud-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.tool-btn-cartoon {
+  width: 36px;
+  height: 34px;
+  background-color: #FFF7D6;
+  border-radius: 11px;
+  margin-left: 5px;
+  align-items: center;
+  justify-content: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.tool-btn-text {
+  font-size: 15px;
+}
+
+.banner-slot {
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 6px;
+}
+
+.combo-pill-cartoon {
+  background-color: #FF4D6D;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-radius: 99px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.combo-text {
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.hint-pill-cartoon {
+  background-color: #FFD166;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 99px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.hint-text {
+  color: #1A1A1A;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.sub-tip-pill {
+  background-color: rgba(255, 255, 255, 0.25);
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 99px;
+}
+
+.sub-tip {
+  font-size: 11px;
+  color: #103A20;
+  font-weight: bold;
+}
+
+.board-outer {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+}
+
+.board-frame-cartoon {
+  padding: 7px;
+  background-color: #F5E6CA;
+  border-radius: 20px;
+  border-width: 3px;
+  border-bottom-width: 8px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  overflow: visible;
+  transition-property: transform;
+  transition-duration: 50ms;
+}
+
+.board-stage {
+  position: relative;
+  background-color: #D9C4A1;
+  border-radius: 13px;
+  overflow: visible;
+}
+
+.slot-cell {
+  position: absolute;
+  background-color: rgba(120, 92, 54, 0.16);
+  border-radius: 9px;
+}
+
+.brick-tile-3d {
+  position: absolute;
+  border-radius: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  align-items: center;
+  justify-content: center;
+  transition-property: transform, opacity;
+  transition-duration: 240ms;
+  transition-timing-function: cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+
+.brick-gloss {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  right: 4px;
+  height: 4px;
+  border-radius: 4px;
+  background-color: rgba(255, 255, 255, 0.72);
+}
+
+.brick-wave-crest {
+  border-color: #FFD166;
+  border-bottom-color: #D97706;
+}
+
+.brick-selected {
+  border-color: #FF3B6B;
+  border-bottom-color: #B81D46;
+}
+
+.brick-hint {
+  border-color: #10B981;
+  border-bottom-color: #047857;
+}
+
+.brick-dragging {
+  transition-duration: 0ms;
+}
+
+.brick-icon {
+  line-height: 28px;
+}
+
+.burst-ring {
+  position: absolute;
+  border-radius: 99px;
+  border-width: 3px;
+  border-style: solid;
+  pointer-events: none;
+  transition-property: transform, opacity;
+  transition-duration: 360ms;
+  transition-timing-function: ease-out;
+}
+
+.fx-particle {
+  position: absolute;
+  border-radius: 4px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  pointer-events: none;
+  transition-property: left, top, transform, opacity;
+  transition-duration: 380ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.hit-float {
+  position: absolute;
+  pointer-events: none;
+  transition-property: top, transform, opacity;
+  transition-duration: 420ms;
+  transition-timing-function: ease-out;
+}
+
+.hit-float-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: #FF2E63;
+}
+
+.props-bar {
+  flex-direction: row;
+  justify-content: space-between;
+  padding-top: 10px;
+  padding-bottom: 4px;
+}
+
+.prop-btn-3d {
+  flex: 1;
+  border-radius: 15px;
+  padding-top: 6px;
+  padding-bottom: 8px;
+  padding-left: 4px;
+  padding-right: 4px;
+  margin-left: 4px;
+  margin-right: 4px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.prop-blue {
+  background-color: #3B82F6;
+}
+
+.prop-gold {
+  background-color: #FBBF24;
+}
+
+.prop-purple {
+  background-color: #A855F7;
+}
+
+.prop-rose {
+  background-color: #F43F5E;
+}
+
+.prop-tag-inner {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 7px;
+  padding-right: 7px;
+  border-radius: 99px;
+  margin-bottom: 4px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.prop-tag-praise {
+  background-color: #1A1A1A;
+}
+
+.prop-tag-has {
+  background-color: #10B981;
+}
+
+.prop-tag-text {
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: bold;
+}
+
+.prop-emoji {
+  font-size: 20px;
+  margin-bottom: 2px;
+}
+
+.prop-name {
+  font-size: 12px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+/* 图4 绿色斜格过场加载页 */
+.loading-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: #34D37B;
+  justify-content: center;
+  align-items: center;
+}
+
+.loading-bg-grid {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  align-content: space-around;
+  padding: 20px;
+}
+
+.loading-diamond {
+  width: 54px;
+  height: 54px;
+  margin: 14px;
+  border-radius: 12px;
+  background-color: rgba(255, 255, 255, 0.14);
+  border-bottom-width: 4px;
+  border-bottom-style: solid;
+  border-bottom-color: rgba(16, 122, 63, 0.22);
+  transform: rotate(45deg);
+}
+
+.loading-center {
+  align-items: center;
+}
+
+.loading-sparkle {
+  font-size: 24px;
+  color: #FFFFFF;
+  margin-bottom: 6px;
+}
+
+.loading-mascot-circle {
+  width: 84px;
+  height: 84px;
+  border-radius: 42px;
+  background-color: #FFFFFF;
+  border-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+
+.loading-mascot-emoji {
+  font-size: 46px;
+}
+
+.loading-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+/* 弹窗通用卡通粗描边风格 */
+.modal-mask {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(15, 23, 42, 0.65);
+  justify-content: center;
+  align-items: center;
+  padding: 20px;
+}
+
+.modal-card-cartoon {
+  width: 100%;
+  background-color: #FFFFFF;
+  border-radius: 22px;
+  padding: 20px;
+  border-width: 3px;
+  border-bottom-width: 8px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.modal-top-pill {
+  align-self: center;
+  background-color: #1A1A1A;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 99px;
+  margin-bottom: 12px;
+}
+
+.modal-top-pill-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FFD166;
+}
+
+.praise-desc {
+  font-size: 13px;
+  color: #475569;
+  text-align: center;
+  line-height: 20px;
+  margin-bottom: 12px;
+}
+
+.praise-input {
+  width: 100%;
+  height: 90px;
+  background-color: #F8FAFC;
+  border-radius: 14px;
+  padding: 10px;
+  font-size: 14px;
+  color: #1A1A1A;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.praise-error {
+  margin-top: 8px;
+  font-size: 12px;
+  color: #E11D48;
+  font-weight: bold;
+  text-align: center;
+}
+
+.modal-btn-row {
+  flex-direction: row;
+  margin-top: 14px;
+}
+
+.modal-cancel-btn {
+  flex: 1;
+  background-color: #F1F5F9;
+  border-radius: 14px;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.modal-cancel-text {
+  font-size: 13px;
+  color: #1A1A1A;
+  font-weight: bold;
+}
+
+.modal-btn-gap {
+  width: 10px;
+}
+
+.modal-submit-btn-cartoon {
+  flex: 2;
+  background-color: #EF4444;
+  border-radius: 14px;
+  padding-top: 11px;
+  padding-bottom: 11px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.modal-submit-text {
+  font-size: 14px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+.victory-card {
+  align-items: center;
+}
+
+.victory-title {
+  font-size: 20px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 4px;
+}
+
+.victory-sub-meta {
+  font-size: 12px;
+  color: #64748B;
+  margin-bottom: 12px;
+}
+
+.deed-book-3d {
+  width: 100%;
+  background-color: #B91C1C;
+  border-radius: 16px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.deed-top-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 4px;
+}
+
+.deed-emblem {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FDE68A;
+}
+
+.deed-tier-pill {
+  background-color: rgba(253, 230, 138, 0.22);
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 99px;
+}
+
+.deed-tier-text {
+  font-size: 11px;
+  color: #FDE68A;
+  font-weight: bold;
+}
+
+.deed-cert-no {
+  font-size: 11px;
+  color: #FCA5A5;
+  margin-bottom: 8px;
+}
+
+.deed-divider {
+  width: 100%;
+  height: 1px;
+  background-color: rgba(253, 230, 138, 0.4);
+  margin-bottom: 8px;
+}
+
+.deed-line {
+  font-size: 12px;
+  color: #FFF7ED;
+  line-height: 20px;
+}
+
+.deed-bottom-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.deed-floor-tag {
+  font-size: 12px;
+  color: #FDE68A;
+  font-weight: bold;
+}
+
+.deed-price {
+  font-size: 16px;
+  color: #FDE68A;
+  font-weight: bold;
+}
+
+.love-note-box {
+  width: 100%;
+  background-color: #FFF7ED;
+  border-radius: 12px;
+  padding: 10px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #FDBA74;
+  margin-bottom: 14px;
+}
+
+.love-note-label {
+  font-size: 11px;
+  color: #EA580C;
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+
+.love-note-text {
+  font-size: 13px;
+  color: #1A1A1A;
+  line-height: 20px;
+}
+
+.victory-primary-btn-cartoon {
+  width: 100%;
+  background-color: #EF4444;
+  border-radius: 14px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  align-items: center;
+  margin-bottom: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.victory-primary-text {
+  color: #FFFFFF;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.victory-secondary-btn {
+  width: 100%;
+  background-color: #FFFFFF;
+  border-radius: 14px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.victory-secondary-text {
+  color: #1A1A1A;
+  font-size: 13px;
+  font-weight: bold;
+}
+</style>
