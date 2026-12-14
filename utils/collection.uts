@@ -155,7 +155,33 @@ const UNLOCKABLE_BRICKS : BrickStyleItem[] = [
   { id: 'u73', name: '小情书', icon: '💌', bg: '#FFE4E8', border: '#FB7185', isDefault: false },
   { id: 'u74', name: '小彩虹', icon: '🌈', bg: '#E0F2FE', border: '#38BDF8', isDefault: false },
   { id: 'u75', name: '向日葵', icon: '🌻', bg: '#FEF9C3', border: '#CA8A04', isDefault: false },
-  { id: 'u76', name: '水晶球', icon: '🔮', bg: '#EDE9FE', border: '#7C3AED', isDefault: false }
+  { id: 'u76', name: '水晶球', icon: '🔮', bg: '#EDE9FE', border: '#7C3AED', isDefault: false },
+
+  // Q版萌趣系列（24 款超可爱 Q 版团子/萌宠/玩偶）
+  { id: 'q01', name: '破壳小鸡', icon: '🐣', bg: '#FEF9C3', border: '#FACC15', isDefault: false },
+  { id: 'q02', name: '呆萌海豹', icon: '🦭', bg: '#E0F2FE', border: '#38BDF8', isDefault: false },
+  { id: 'q03', name: '懒懒树懒', icon: '🦥', bg: '#F5E6D3', border: '#A16207', isDefault: false },
+  { id: 'q04', name: '抱抱水獭', icon: '🦦', bg: '#FFEDD5', border: '#D97706', isDefault: false },
+  { id: 'q05', name: '小干脆面', icon: '🦝', bg: '#E2E8F0', border: '#64748B', isDefault: false },
+  { id: 'q06', name: '梅花小鹿', icon: '🦌', bg: '#FFEDD5', border: '#EA580C', isDefault: false },
+  { id: 'q07', name: '玉兔团子', icon: '🐇', bg: '#FCE7F3', border: '#F472B6', isDefault: false },
+  { id: 'q08', name: '乖巧小鸭', icon: '🐤', bg: '#FEF08A', border: '#EAB308', isDefault: false },
+  { id: 'q09', name: '鼓鼓河豚', icon: '🐡', bg: '#FEF3C7', border: '#F59E0B', isDefault: false },
+  { id: 'q10', name: '红点瓢虫', icon: '🐞', bg: '#FEE2E2', border: '#EF4444', isDefault: false },
+  { id: 'q11', name: '慢悠蜗牛', icon: '🐌', bg: '#ECFCCB', border: '#65A30D', isDefault: false },
+  { id: 'q12', name: '毛绒熊宝', icon: '🧸', bg: '#FDE68A', border: '#B45309', isDefault: false },
+  { id: 'q13', name: 'Q版套娃', icon: '🪆', bg: '#FFE4E6', border: '#F43F5E', isDefault: false },
+  { id: 'q14', name: '旋转木马', icon: '🎠', bg: '#F3E8FF', border: '#A855F7', isDefault: false },
+  { id: 'q15', name: '梦幻摩天', icon: '🎡', bg: '#E0E7FF', border: '#6366F1', isDefault: false },
+  { id: 'q16', name: '彩虹棒糖', icon: '🍭', bg: '#FCE7F3', border: '#EC4899', isDefault: false },
+  { id: 'q17', name: '糯米团子', icon: '🍡', bg: '#FDF2F8', border: '#F472B6', isDefault: false },
+  { id: 'q18', name: '奶油纸杯', icon: '🧁', bg: '#FFE4EC', border: '#DB2777', isDefault: false },
+  { id: 'q19', name: '草莓大福', icon: '🍓', bg: '#FFE4E8', border: '#FB7185', isDefault: false },
+  { id: 'q20', name: '粉嫩发结', icon: '🎀', bg: '#FCE7F3', border: '#EC4899', isDefault: false },
+  { id: 'q21', name: '梦幻泡泡', icon: '🫧', bg: '#CFFAFE', border: '#06B6D4', isDefault: false },
+  { id: 'q22', name: '扑通爱心', icon: '💖', bg: '#FFE4E6', border: '#E11D48', isDefault: false },
+  { id: 'q23', name: '软萌雪人', icon: '⛄', bg: '#E0F2FE', border: '#0284C7', isDefault: false },
+  { id: 'q24', name: '幸运星糖', icon: '🌟', bg: '#FEF9C3', border: '#CA8A04', isDefault: false }
 ]
 
 export const ALL_BRICK_CATALOG : BrickStyleItem[] = DEFAULT_BRICKS.concat(UNLOCKABLE_BRICKS)
@@ -395,6 +421,51 @@ export function replaceBrickSlot(slotIndex : number, newBrickId : string) : Coll
     state.activeSlots[slotIndex] = newBrickId
     saveCollectionState(state)
   }
+  return state
+}
+
+/**
+ * 一键应用 4 套主题预设（水果 / 动物 / 甜品 / 国潮幸运）到棋盘 24 个槽位
+ */
+export function applyPresetThemeToSlots(themeId : string) : CollectionState {
+  const state = loadCollectionState()
+  let preset : string[] = getDefaultActiveSlotIds()
+
+  if (themeId == 'fruit') {
+    preset = [
+      'u01', 'u02', 'u03', 'u04', 'u05', 'u06', 'u07', 'u08',
+      'u09', 'u10', 'u11', 'u12', 'u13', 'u14', 'u15', 'u16',
+      'b02', 'b03', 'b09', 'b10', 'b11', 'b12', 'b16', 'b18'
+    ]
+  } else if (themeId == 'animal') {
+    preset = [
+      'u41', 'u42', 'u43', 'u44', 'u45', 'u46', 'u47', 'u48',
+      'u49', 'u50', 'u51', 'u52', 'u53', 'u54', 'u55', 'u56',
+      'u57', 'u58', 'u59', 'u60', 'u61', 'u62', 'b01', 'b06'
+    ]
+  } else if (themeId == 'dessert') {
+    preset = [
+      'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'u24',
+      'u25', 'u26', 'u27', 'u28', 'u29', 'u30', 'u31', 'u32',
+      'b19', 'b20', 'b21', 'b22', 'b23', 'b24', 'u40', 'u33'
+    ]
+  } else if (themeId == 'classic') {
+    preset = [
+      'u63', 'u64', 'u65', 'u66', 'u67', 'u68', 'u69', 'u70',
+      'u71', 'u72', 'u73', 'u74', 'u75', 'u76', 'b07', 'b08',
+      'u32', 'u33', 'u36', 'u24', 'u25', 'b04', 'b01', 'b05'
+    ]
+  } else if (themeId == 'qstyle') {
+    preset = [
+      'q01', 'q02', 'q03', 'q04', 'q05', 'q06', 'q07', 'q08',
+      'q09', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16',
+      'q17', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23', 'q24'
+    ]
+  }
+
+  state.activeSlots = preset
+  state.useCustomInTower = true
+  saveCollectionState(state)
   return state
 }
 

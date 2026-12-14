@@ -1,14 +1,66 @@
 <template>
   <view class="home-page">
-    <!-- 蓝天粉霞背景 + 卡通白云 -->
+    <!-- 蓝天粉霞背景 + 卡通白云、飞艇与彩虹装饰 -->
     <view class="sky-band">
       <view class="sky-pink-glow"></view>
       <text class="cloud-left">☁️</text>
       <text class="cloud-right">☁️</text>
+      <view class="sky-blimp">
+        <text class="sky-blimp-text">🎈 周宝专属城</text>
+      </view>
+      <text class="sky-rainbow">🌈</text>
+      <text class="sky-sun">☀️</text>
     </view>
 
-    <!-- 底部草地背景 -->
-    <view class="grass-band"></view>
+    <!-- 随机飞行装饰层：小飞机、小鸟、小风筝（pointer-events: none 不挡点击） -->
+    <view class="sky-flyers-layer">
+      <view
+        v-for="f in skyFlyers"
+        :key="f.id"
+        class="sky-flyer"
+        :style="{
+          left: f.x + 'px',
+          top: f.y + 'px',
+          transform: f.dir < 0 ? 'scaleX(-1)' : 'scaleX(1)'
+        }"
+      >
+        <text class="sky-flyer-emoji" :style="{ fontSize: f.size + 'px' }">{{ f.icon }}</text>
+      </view>
+    </view>
+
+    <!-- 底部草地背景 + 远景小山丘 -->
+    <view class="grass-band">
+      <view class="hill-left"></view>
+      <view class="hill-right"></view>
+    </view>
+
+    <!-- 左右两侧天空快捷功能圆标（呼应官方美术馆/商店，填补左右上方空位） -->
+    <view class="float-left-btn" @click="openCollectionModal('bricks')">
+      <view class="float-icon-circle float-circle-pink">
+        <text class="float-emoji">🎨</text>
+      </view>
+      <view class="float-label-pill">
+        <text class="float-label-text">砖块馆</text>
+      </view>
+    </view>
+
+    <view class="float-right-btn-1" @click="openCollectionModal('wallpaper')">
+      <view class="float-icon-circle float-circle-sky">
+        <text class="float-emoji">🖼️</text>
+      </view>
+      <view class="float-label-pill">
+        <text class="float-label-text">壁纸馆</text>
+      </view>
+    </view>
+
+    <view class="float-right-btn-2" @click="goRecords('praises')">
+      <view class="float-icon-circle float-circle-rose">
+        <text class="float-emoji">💌</text>
+      </view>
+      <view class="float-label-pill">
+        <text class="float-label-text">夸夸墙</text>
+      </view>
+    </view>
 
     <!-- 顶部状态栏 + 卡通 HUD（自动避开微信胶囊） -->
     <view class="top-overlay">
@@ -30,67 +82,90 @@
       </view>
     </view>
 
-    <!-- 中央 3D 全国省份楼盘城市地图（支持空闲顶部到底部水波纹 + 点击局部放大 + 点击周宝头像看业主） -->
+    <!-- 中央 3D 菱形等轴测全国省份楼盘天际线（1:1 复刻官方前低后高金字塔排布） -->
     <view class="city-viewport">
       <view
         class="city-canvas"
         :style="{ transform: cityCameraTransform }"
       >
+        <!-- 底层菱形街道与草坪广场 -->
+        <view class="iso-ground-diamond"></view>
+
+        <!-- 左下、中下、右下：斜向小路、喷泉广场、树林、花坛、小绵羊与摩天轮装饰 -->
+        <view class="road-diag-left"></view>
+        <view class="road-diag-right"></view>
+        <view class="road-center-entry"></view>
+
+        <view class="deco-spot deco-bl-1"><text class="deco-lg">🌳</text></view>
+        <view class="deco-spot deco-bl-2"><text class="deco-md">🌲</text></view>
+        <view class="deco-spot deco-bl-3"><text class="deco-md">🏡</text></view>
+        <view class="deco-spot deco-bl-4"><text class="deco-sm">🌷🌼</text></view>
+        <view class="deco-spot deco-bl-5"><text class="deco-sm">🚗</text></view>
+
+        <view class="deco-spot deco-bm-1"><text class="deco-lg">⛲</text></view>
+        <view class="deco-spot deco-bm-2"><text class="deco-sm">🌲</text></view>
+        <view class="deco-spot deco-bm-3"><text class="deco-sm">🌲</text></view>
+        <view class="deco-spot deco-bm-4"><text class="deco-xs">💐   💐</text></view>
+
+        <view class="deco-spot deco-br-1"><text class="deco-lg">🎡</text></view>
+        <view class="deco-spot deco-br-2"><text class="deco-md">🌳</text></view>
+        <view class="deco-spot deco-br-3"><text class="deco-md">🐑</text></view>
+        <view class="deco-spot deco-br-4"><text class="deco-sm">🌼🌿</text></view>
+        <view class="deco-spot deco-br-5"><text class="deco-sm">🌲</text></view>
+
+        <!-- 34 个省市 3D 立体楼盘（按 depth=gx+gy 绝对定位与层级叠放） -->
         <view
-          v-for="rowIdx in 6"
-          :key="rowIdx"
-          class="city-row"
-          :class="isRowFocused(rowIdx - 1) ? 'city-row-focused' : ''"
+          v-for="b in provinceBuildings"
+          :key="b.id"
+          class="iso-building-wrap"
+          :style="{
+            left: b.leftPx + 'px',
+            top: b.topPx + 'px',
+            zIndex: focusedBuildingId == b.id ? 200 : b.zIndex,
+            transform: getBuildingWaveTransform(b)
+          }"
+          @click.stop="onTapBuilding(b)"
         >
+          <!-- 放大态：顶部周宝专属横幅 -->
+          <view v-if="focusedBuildingId == b.id" class="rank-ribbon">
+            <text class="rank-ribbon-top">👑 {{ b.name }}</text>
+            <text class="rank-ribbon-bricks">{{ totalBricks }} 砖</text>
+          </view>
+
+          <!-- 常规态：粗描边省份名牌 -->
+          <view v-else class="prov-label-pill">
+            <text class="prov-label-text">{{ b.name }}</text>
+          </view>
+
+          <!-- 3D 双面立体楼体（左亮面 + 右暗面 + 顶盖） -->
           <view
-            v-for="b in getBuildingsByRow(rowIdx - 1)"
-            :key="b.id"
-            class="building-wrap"
-            :class="focusedBuildingId == b.id ? 'building-wrap-focused' : ''"
-            :style="{ transform: getBuildingWaveTransform(b) }"
-            @click.stop="onTapBuilding(b)"
+            class="iso-building-body"
+            :class="b.styleClass"
+            :style="{ height: (focusedBuildingId == b.id ? 74 : b.heightPx) + 'px' }"
           >
-            <!-- 图5 放大态：顶部周宝专属横幅（真实砖数，无假排名） -->
-            <view v-if="focusedBuildingId == b.id" class="rank-ribbon">
-              <text class="rank-ribbon-top">👑 {{ b.name }}</text>
-              <text class="rank-ribbon-bricks">{{ totalBricks }} 砖</text>
-            </view>
+            <!-- 3D 屋顶 -->
+            <view class="iso-roof" :class="b.roofClass"></view>
 
-            <!-- 常规态：粗描边省份名牌 -->
-            <view v-else class="prov-label-pill">
-              <text class="prov-label-text">{{ b.name }}</text>
-            </view>
-
-            <!-- 3D 卡通楼体（高层玻璃幕墙 / 经典蓝灰楼 / 前排红顶小洋房） -->
-            <view
-              class="building-body"
-              :class="b.styleClass"
-              :style="{ height: (focusedBuildingId == b.id ? 74 : b.heightPx) + 'px' }"
-            >
-              <!-- 屋顶 3D 顶盖 -->
-              <view class="building-roof" :class="b.roofClass"></view>
-
-              <!-- 放大态：窗户变成周宝专属圆形头像（图5） -->
-              <view v-if="focusedBuildingId == b.id" class="avatar-window-grid">
-                <view
-                  v-for="slot in 9"
-                  :key="slot"
-                  class="avatar-slot"
-                  :class="slot <= getUnlockedAvatarCount(b) ? 'avatar-slot-active' : ''"
-                  @click.stop="onTapOwnerAvatar(b, slot)"
-                >
-                  <text class="avatar-emoji">{{ slot <= getUnlockedAvatarCount(b) ? '👸🏻' : '👤' }}</text>
-                </view>
+            <!-- 放大态：3x3 周宝专属头像窗户 -->
+            <view v-if="focusedBuildingId == b.id" class="avatar-window-grid">
+              <view
+                v-for="slot in 9"
+                :key="slot"
+                class="avatar-slot"
+                :class="slot <= getUnlockedAvatarCount(b) ? 'avatar-slot-active' : ''"
+                @click.stop="onTapOwnerAvatar(b, slot)"
+              >
+                <text class="avatar-emoji">{{ slot <= getUnlockedAvatarCount(b) ? '👸🏻' : '👤' }}</text>
               </view>
+            </view>
 
-              <!-- 常规态：3D 卡通窗户阵列 -->
-              <view v-else class="window-grid">
-                <view
-                  v-for="w in b.windowCount"
-                  :key="w"
-                  class="win-dot"
-                  :class="b.winClass"
-                ></view>
+            <!-- 常规态：左右明暗双面 3D 立体窗格 -->
+            <view v-else class="iso-facade-row">
+              <view class="iso-face-left" :class="b.leftFaceClass">
+                <view v-for="w in b.sideWins" :key="w" class="iso-win" :class="b.winClass"></view>
+              </view>
+              <view class="iso-face-right" :class="b.rightFaceClass">
+                <view v-for="w in b.sideWins" :key="w" class="iso-win" :class="b.winClass"></view>
               </view>
             </view>
           </view>
@@ -528,54 +603,157 @@ type ProvinceBuilding = {
   name : string
   city : string
   deedTip : string
-  rank : number
-  row : number
-  col : number
+  gx : number
+  gy : number
+  depth : number
+  leftPx : number
+  topPx : number
+  cx : number
+  cy : number
+  zIndex : number
   heightPx : number
   styleClass : string
   roofClass : string
+  leftFaceClass : string
+  rightFaceClass : string
   winClass : string
-  windowCount : number
-  baseBricks : number
+  sideWins : number
+}
+
+function makeIsoBuilding(
+  id : string,
+  name : string,
+  city : string,
+  deedTip : string,
+  gx : number,
+  gy : number,
+  tier : string
+) : ProvinceBuilding {
+  const depth = gx + gy
+  // 菱形等轴测投影：canvas 360x350，中心 x=180
+  const stepX = 30
+  const stepY = 22
+  const wrapW = 76
+  let heightPx = 56
+  let styleClass = 'bld-mid'
+  let roofClass = 'roof-slate'
+  let leftFaceClass = 'face-mid-l'
+  let rightFaceClass = 'face-mid-r'
+  let winClass = 'win-blue'
+  let sideWins = 4
+
+  if (tier == 'peak') {
+    heightPx = 98
+    styleClass = 'bld-peak'
+    roofClass = 'roof-teal'
+    leftFaceClass = 'face-peak-l'
+    rightFaceClass = 'face-peak-r'
+    winClass = 'win-peak'
+    sideWins = 7
+  } else if (tier == 'tall') {
+    heightPx = 82 - depth * 2
+    styleClass = 'bld-tall'
+    roofClass = 'roof-sky'
+    leftFaceClass = 'face-tall-l'
+    rightFaceClass = 'face-tall-r'
+    winClass = 'win-cyan'
+    sideWins = 6
+  } else if (tier == 'house') {
+    heightPx = 38
+    styleClass = 'bld-house'
+    roofClass = 'roof-brown'
+    leftFaceClass = 'face-house-l'
+    rightFaceClass = 'face-house-r'
+    winClass = 'win-warm'
+    sideWins = 2
+  } else {
+    heightPx = 58
+    styleClass = 'bld-mid'
+    roofClass = 'roof-slate'
+    leftFaceClass = 'face-mid-l'
+    rightFaceClass = 'face-mid-r'
+    winClass = 'win-blue'
+    sideWins = 4
+  }
+
+  const cx = 180 + (gx - gy) * stepX
+  // 让楼底落点按菱形排布，高楼自然向上拔高形成壮观天际线（预留顶部空间避免广东被 HUD 遮挡）
+  const baseY = 110 + depth * stepY
+  const topPx = Math.round(baseY - heightPx)
+  const leftPx = Math.round(cx - wrapW / 2)
+  const cy = Math.round(topPx + heightPx / 2)
+
+  return {
+    id: id,
+    name: name,
+    city: city,
+    deedTip: deedTip,
+    gx: gx,
+    gy: gy,
+    depth: depth,
+    leftPx: leftPx,
+    topPx: topPx,
+    cx: cx,
+    cy: cy,
+    zIndex: depth * 10 + 10,
+    heightPx: heightPx,
+    styleClass: styleClass,
+    roofClass: roofClass,
+    leftFaceClass: leftFaceClass,
+    rightFaceClass: rightFaceClass,
+    winClass: winClass,
+    sideWins: sideWins
+  }
 }
 
 const PROVINCE_BUILDINGS : ProvinceBuilding[] = [
-  // Row 0（后排超高摩天大楼）
-  { id: 'gd', name: '广东', city: '深圳市', deedTip: '深圳湾壹号 368㎡', rank: 1, row: 0, col: 0, heightPx: 66, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1280 },
-  { id: 'sh', name: '上海', city: '陆家嘴', deedTip: '汤臣一品 434㎡', rank: 2, row: 0, col: 1, heightPx: 72, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1160 },
-  { id: 'bj', name: '北京', city: '什刹海', deedTip: '紫禁四合院 580㎡', rank: 3, row: 0, col: 2, heightPx: 70, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 1080 },
-  { id: 'zj', name: '浙江', city: '杭州市', deedTip: '西湖桃源居 242㎡', rank: 4, row: 0, col: 3, heightPx: 64, styleClass: 'bld-tall', roofClass: 'roof-teal', winClass: 'win-cyan', windowCount: 8, baseBricks: 960 },
-
-  // Row 1
-  { id: 'js', name: '江苏', city: '苏州市', deedTip: '金鸡湖壹号 205㎡', rank: 5, row: 1, col: 0, heightPx: 58, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 880 },
-  { id: 'sc', name: '四川', city: '成都市', deedTip: '太古里公馆 152㎡', rank: 6, row: 1, col: 1, heightPx: 62, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 820 },
-  { id: 'sd', name: '山东', city: '威海乳山', deedTip: '银滩海景房 98㎡', rank: 7, row: 1, col: 2, heightPx: 58, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 760 },
-  { id: 'hn', name: '湖南', city: '长沙市', deedTip: '橘子洲江岸 132㎡', rank: 8, row: 1, col: 3, heightPx: 56, styleClass: 'bld-tall', roofClass: 'roof-sky', winClass: 'win-cyan', windowCount: 8, baseBricks: 720 },
-
-  // Row 2（中排蓝灰质感写字楼）
-  { id: 'hb', name: '湖北', city: '武汉市', deedTip: '东湖畔美宅 136㎡', rank: 9, row: 2, col: 0, heightPx: 52, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 640 },
-  { id: 'cq', name: '重庆', city: '渝中区', deedTip: '来福士云端 176㎡', rank: 10, row: 2, col: 1, heightPx: 54, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 610 },
-  { id: 'ah', name: '安徽', city: '合肥市', deedTip: '天鹅湖雅苑 124㎡', rank: 11, row: 2, col: 2, heightPx: 54, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 580 },
-  { id: 'fj', name: '福建', city: '厦门市', deedTip: '鼓浪屿海景 148㎡', rank: 12, row: 2, col: 3, heightPx: 52, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 540 },
-
-  // Row 3
-  { id: 'sx', name: '陕西', city: '西安市', deedTip: '曲江池大平层 140㎡', rank: 13, row: 3, col: 0, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 490 },
-  { id: 'gz', name: '贵州', city: '贵阳市', deedTip: '观山湖悦府 115㎡', rank: 14, row: 3, col: 1, heightPx: 50, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 450 },
-  { id: 'ln', name: '辽宁', city: '阜新市', deedTip: '幸福里公寓 68㎡', rank: 15, row: 3, col: 2, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 410 },
-  { id: 'yn', name: '云南', city: '个旧市', deedTip: '翠湖雅筑 86㎡', rank: 16, row: 3, col: 3, heightPx: 48, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 380 },
-
-  // Row 4
-  { id: 'hlj', name: '黑龙江', city: '鹤岗市', deedTip: '阳光暖居 38㎡', rank: 17, row: 4, col: 0, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 340 },
-  { id: 'gs', name: '甘肃', city: '玉门市', deedTip: '丝路花苑 52㎡', rank: 18, row: 4, col: 1, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 310 },
-  { id: 'xj', name: '新疆', city: '乌鲁木齐', deedTip: '天山雅居 110㎡', rank: 19, row: 4, col: 2, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 280 },
-  { id: 'jl', name: '吉林', city: '长春市', deedTip: '净月潭花园 105㎡', rank: 20, row: 4, col: 3, heightPx: 44, styleClass: 'bld-mid', roofClass: 'roof-slate', winClass: 'win-blue', windowCount: 6, baseBricks: 260 },
-
-  // Row 5（前排红顶温馨小洋房，完美呼应图2）
-  { id: 'hk', name: '香港', city: '太平山顶', deedTip: '白加道庄园 760㎡', rank: 21, row: 5, col: 0, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 220 },
-  { id: 'hi', name: '海南', city: '三亚市', deedTip: '亚龙湾海岛 1280㎡', rank: 22, row: 5, col: 1, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 190 },
-  { id: 'xz', name: '西藏', city: '拉萨市', deedTip: '布达拉日光居 95㎡', rank: 23, row: 5, col: 2, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 150 },
-  { id: 'tw', name: '台湾', city: '台北市', deedTip: '信义区云景 180㎡', rank: 24, row: 5, col: 3, heightPx: 38, styleClass: 'bld-house', roofClass: 'roof-brown', winClass: 'win-warm', windowCount: 4, baseBricks: 120 }
+  // depth 0（顶峰最高摩天楼）
+  makeIsoBuilding('gd', '广东', '深圳市', '深圳湾壹号 368㎡', 0, 0, 'peak'),
+  // depth 1
+  makeIsoBuilding('js', '江苏', '苏州市', '金鸡湖壹号 205㎡', 0, 1, 'tall'),
+  makeIsoBuilding('zj', '浙江', '杭州市', '西湖桃源居 242㎡', 1, 0, 'tall'),
+  // depth 2
+  makeIsoBuilding('bj', '北京', '什刹海', '紫禁四合院 580㎡', 0, 2, 'tall'),
+  makeIsoBuilding('sc', '四川', '成都市', '太古里公馆 152㎡', 1, 1, 'tall'),
+  makeIsoBuilding('sd', '山东', '威海乳山', '银滩海景房 98㎡', 2, 0, 'tall'),
+  // depth 3
+  makeIsoBuilding('fj', '福建', '厦门市', '鼓浪屿海景 148㎡', 0, 3, 'tall'),
+  makeIsoBuilding('ha', '河南', '郑州市', '郑东新区美宅 135㎡', 1, 2, 'tall'),
+  makeIsoBuilding('he', '河北', '石家庄', '正定悦府 128㎡', 2, 1, 'tall'),
+  makeIsoBuilding('sh', '上海', '陆家嘴', '汤臣一品 434㎡', 3, 0, 'tall'),
+  // depth 4
+  makeIsoBuilding('cq', '重庆', '渝中区', '来福士云端 176㎡', 0, 4, 'mid'),
+  makeIsoBuilding('hb', '湖北', '武汉市', '东湖畔美宅 136㎡', 1, 3, 'tall'),
+  makeIsoBuilding('hn', '湖南', '长沙市', '橘子洲江岸 132㎡', 2, 2, 'tall'),
+  makeIsoBuilding('ln', '辽宁', '阜新市', '幸福里公寓 68㎡', 3, 1, 'tall'),
+  makeIsoBuilding('yn', '云南', '个旧市', '翠湖雅筑 86㎡', 4, 0, 'mid'),
+  // depth 5（最宽一排 6 栋楼）
+  makeIsoBuilding('xj', '新疆', '乌鲁木齐', '天山雅居 110㎡', 0, 5, 'mid'),
+  makeIsoBuilding('gz', '贵州', '贵阳市', '观山湖悦府 115㎡', 1, 4, 'mid'),
+  makeIsoBuilding('ah', '安徽', '合肥市', '天鹅湖雅苑 124㎡', 2, 3, 'tall'),
+  makeIsoBuilding('jx', '江西', '南昌市', '赣江观景府 120㎡', 3, 2, 'mid'),
+  makeIsoBuilding('sx', '陕西', '西安市', '曲江池大平层 140㎡', 4, 1, 'mid'),
+  makeIsoBuilding('nm', '内蒙古', '呼和浩特', '草原晴岚府 118㎡', 5, 0, 'mid'),
+  // depth 6
+  makeIsoBuilding('mo', '澳门', '氹仔区', '海湾云景豪庭 220㎡', 1, 5, 'house'),
+  makeIsoBuilding('tj', '天津', '和平区', '五大道洋房 188㎡', 2, 4, 'mid'),
+  makeIsoBuilding('sn', '山西', '太原市', '汾河畔雅筑 122㎡', 3, 3, 'mid'),
+  makeIsoBuilding('gx', '广西', '桂林市', '漓江山水居 130㎡', 4, 2, 'mid'),
+  makeIsoBuilding('hlj', '黑龙江', '鹤岗市', '阳光暖居 38㎡', 5, 1, 'mid'),
+  // depth 7
+  makeIsoBuilding('qh', '青海', '西宁市', '青海湖晴苑 96㎡', 2, 5, 'house'),
+  makeIsoBuilding('hi', '海南', '三亚市', '亚龙湾海岛 1280㎡', 3, 4, 'house'),
+  makeIsoBuilding('jl', '吉林', '长春市', '净月潭花园 105㎡', 4, 3, 'mid'),
+  makeIsoBuilding('gs', '甘肃', '玉门市', '丝路花苑 52㎡', 5, 2, 'mid'),
+  // depth 8（最前排红顶温馨小洋房）
+  makeIsoBuilding('nx', '宁夏', '银川市', '塞上江南居 102㎡', 3, 5, 'house'),
+  makeIsoBuilding('hk', '香港', '太平山顶', '白加道庄园 760㎡', 4, 4, 'house'),
+  makeIsoBuilding('tw', '台湾', '台北市', '信义区云景 180㎡', 5, 3, 'house'),
+  // depth 9
+  makeIsoBuilding('xz', '西藏', '拉萨市', '布达拉日光居 95㎡', 4, 5, 'house')
 ]
+
+const provinceBuildings = ref<ProvinceBuilding[]>(PROVINCE_BUILDINGS)
 
 const statusBarHeight = ref<number>(28)
 const summary = ref<PlayerSummary>(buildLocalSummary())
@@ -587,6 +765,29 @@ const soundMuted = ref<boolean>(isSoundMuted())
 // 空闲顶部到底部水波纹起伏状态
 const cityWaveRow = ref<number>(0)
 let cityWaveTimerId : number = 0
+
+// 天空随机飞行物：小鸟、小风筝、小飞机
+type SkyFlyer = {
+  id : number
+  icon : string
+  x : number
+  y : number
+  baseY : number
+  speed : number
+  dir : number // 1 向右，-1 向左
+  phase : number
+  amp : number
+  size : number
+}
+
+const FLYER_ICONS : string[] = ['✈️', '🐦', '🪁', '🕊️', '🛩️']
+const skyFlyers = ref<SkyFlyer[]>([
+  { id: 1, icon: '✈️', x: 20, y: 84, baseY: 84, speed: 3.6, dir: 1, phase: 0, amp: 2, size: 22 },
+  { id: 2, icon: '🐦', x: 290, y: 122, baseY: 122, speed: 2.8, dir: -1, phase: 1.2, amp: 6, size: 18 },
+  { id: 3, icon: '🪁', x: 110, y: 148, baseY: 148, speed: 1.8, dir: 1, phase: 2.5, amp: 8, size: 22 },
+  { id: 4, icon: '🕊️', x: 210, y: 98, baseY: 98, speed: 2.4, dir: -1, phase: 4.0, amp: 5, size: 17 }
+])
+let skyFlyerTimerId : number = 0
 
 // 局部放大与业主名片状态（图5 & 图6）
 const focusedBuildingId = ref<string>('')
@@ -653,45 +854,30 @@ const focusedBuilding = computed<ProvinceBuilding | null>(() : ProvinceBuilding 
   return null
 })
 
-// 相机缩放 + 精准平移（先 scale 再 translate，确保任意角落如第0排浙江也能稳稳居中，不被顶部胶囊遮挡）
+// 相机缩放 + 精准居中任意菱形坐标大楼
 const cityCameraTransform = computed<string>(() : string => {
   const b = focusedBuilding.value
   if (b == null) {
     return 'scale(1) translate(0px, 0px)'
   }
-  const tx = Math.round((1.5 - b.col) * 86)
-  const ty = Math.round((2.6 - b.row) * 72)
-  return `scale(1.68) translate(${tx}px, ${ty}px)`
+  const tx = Math.round(180 - b.cx)
+  const ty = Math.round(175 - b.cy)
+  return `scale(1.75) translate(${tx}px, ${ty}px)`
 })
-
-function isRowFocused(row : number) : boolean {
-  const b = focusedBuilding.value
-  return b != null && b.row == row
-}
-
-function getBuildingsByRow(row : number) : ProvinceBuilding[] {
-  const res : ProvinceBuilding[] = []
-  for (let i = 0; i < PROVINCE_BUILDINGS.length; i++) {
-    if (PROVINCE_BUILDINGS[i].row == row) {
-      res.push(PROVINCE_BUILDINGS[i])
-    }
-  }
-  return res
-}
 
 function getBuildingWaveTransform(b : ProvinceBuilding) : string {
   if (focusedBuildingId.value.length > 0) {
     if (focusedBuildingId.value == b.id) {
-      return 'translateY(0px) scale(1.04)'
+      return 'translateY(0px) scale(1.06)'
     }
     return 'translateY(0px) scale(1)'
   }
-  // 无操作时：从顶部第 0 排到底部第 5 排依次水波纹起伏！
-  if (cityWaveRow.value == b.row) {
-    return 'translateY(-8px) scale(1.04)'
+  // 无操作时：顺着菱形天际线从最顶峰（广东 depth=0）向最前排（depth=9）依次水波纹起伏！
+  if (cityWaveRow.value == b.depth) {
+    return 'translateY(-9px) scale(1.04)'
   }
-  if (cityWaveRow.value == b.row + 1) {
-    return 'translateY(-3px) scale(1.01)'
+  if (cityWaveRow.value == b.depth + 1) {
+    return 'translateY(-4px) scale(1.01)'
   }
   return 'translateY(0px) scale(1)'
 }
@@ -712,7 +898,7 @@ function startCityWave() : void {
       !showResumeModal.value &&
       !showThemeModal.value
     ) {
-      cityWaveRow.value = (cityWaveRow.value + 1) % 9
+      cityWaveRow.value = (cityWaveRow.value + 1) % 13
     }
   }, 260)
 }
@@ -721,6 +907,54 @@ function stopCityWave() : void {
   if (cityWaveTimerId != 0) {
     clearInterval(cityWaveTimerId)
     cityWaveTimerId = 0
+  }
+}
+
+function startSkyFlyers() : void {
+  stopSkyFlyers()
+  skyFlyerTimerId = setInterval(() => {
+    if (showCollectionModal.value || inspectingWallpaper.value != null || showResumeModal.value || showThemeModal.value) {
+      return
+    }
+    const nextList : SkyFlyer[] = []
+    for (let i = 0; i < skyFlyers.value.length; i++) {
+      const f = skyFlyers.value[i]
+      let nx = f.x + f.speed * f.dir
+      let nDir = f.dir
+      let nBaseY = f.baseY
+      let nIcon = f.icon
+      let nSpeed = f.speed
+      const nPhase = f.phase + 0.24
+
+      if (nx > 405 || nx < -45) {
+        nDir = Math.random() > 0.5 ? 1 : -1
+        nx = nDir > 0 ? -36 : 395
+        nBaseY = 72 + Math.floor(Math.random() * 115)
+        nIcon = FLYER_ICONS[Math.floor(Math.random() * FLYER_ICONS.length)]
+        nSpeed = 1.6 + Math.random() * 2.4
+      }
+      const ny = Math.round(nBaseY + Math.sin(nPhase) * f.amp)
+      nextList.push({
+        id: f.id,
+        icon: nIcon,
+        x: Math.round(nx),
+        y: ny,
+        baseY: nBaseY,
+        speed: nSpeed,
+        dir: nDir,
+        phase: nPhase,
+        amp: f.amp,
+        size: f.size
+      })
+    }
+    skyFlyers.value = nextList
+  }, 90)
+}
+
+function stopSkyFlyers() : void {
+  if (skyFlyerTimerId != 0) {
+    clearInterval(skyFlyerTimerId)
+    skyFlyerTimerId = 0
   }
 }
 
@@ -805,9 +1039,58 @@ function onConfirmRestartFresh() : void {
 }
 
 function selectTheme(id : string) : void {
-  playSfx('tap')
+  playSfx('prop')
   selectedThemeId.value = id
   saveThemeId(id)
+
+  const nextState = loadCollectionState()
+  if (id == 'fruit') {
+    nextState.activeSlots = [
+      'u01', 'u02', 'u03', 'u04', 'u05', 'u06', 'u07', 'u08',
+      'u09', 'u10', 'u11', 'u12', 'u13', 'u14', 'u15', 'u16',
+      'b02', 'b03', 'b09', 'b10', 'b11', 'b12', 'b16', 'b18'
+    ]
+  } else if (id == 'animal') {
+    nextState.activeSlots = [
+      'u41', 'u42', 'u43', 'u44', 'u45', 'u46', 'u47', 'u48',
+      'u49', 'u50', 'u51', 'u52', 'u53', 'u54', 'u55', 'u56',
+      'u57', 'u58', 'u59', 'u60', 'u61', 'u62', 'b01', 'b06'
+    ]
+  } else if (id == 'dessert') {
+    nextState.activeSlots = [
+      'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'u24',
+      'u25', 'u26', 'u27', 'u28', 'u29', 'u30', 'u31', 'u32',
+      'b19', 'b20', 'b21', 'b22', 'b23', 'b24', 'u40', 'u33'
+    ]
+  } else if (id == 'classic') {
+    nextState.activeSlots = [
+      'u63', 'u64', 'u65', 'u66', 'u67', 'u68', 'u69', 'u70',
+      'u71', 'u72', 'u73', 'u74', 'u75', 'u76', 'b07', 'b08',
+      'u32', 'u33', 'u36', 'u24', 'u25', 'b04', 'b01', 'b05'
+    ]
+  } else if (id == 'qstyle') {
+    nextState.activeSlots = [
+      'q01', 'q02', 'q03', 'q04', 'q05', 'q06', 'q07', 'q08',
+      'q09', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16',
+      'q17', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23', 'q24'
+    ]
+  }
+  nextState.useCustomInTower = true
+  saveCollectionState(nextState)
+  collection.value = nextState
+
+  let name = '默认'
+  for (let i = 0; i < themes.value.length; i++) {
+    if (themes.value[i].id == id) {
+      name = themes.value[i].name
+      break
+    }
+  }
+  uni.showToast({
+    title: `已切换【${name}】24款砖块 ✨`,
+    icon: 'none',
+    duration: 1200
+  })
 }
 
 function onToggleSound() : void {
@@ -1070,14 +1353,17 @@ onShow(() => {
   collection.value = loadCollectionState()
   refreshData()
   startCityWave()
+  startSkyFlyers()
 })
 
 onHide(() => {
   stopCityWave()
+  stopSkyFlyers()
 })
 
 onUnload(() => {
   stopCityWave()
+  stopSkyFlyers()
 })
 </script>
 
@@ -1123,6 +1409,66 @@ onUnload(() => {
   opacity: 0.92;
 }
 
+.sky-blimp {
+  position: absolute;
+  top: 96px;
+  left: 16px;
+  background-color: #FDE047;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 99px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.sky-blimp-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.sky-rainbow {
+  position: absolute;
+  top: 100px;
+  right: 16px;
+  font-size: 34px;
+  opacity: 0.92;
+}
+
+.sky-sun {
+  position: absolute;
+  top: 76px;
+  right: 88px;
+  font-size: 24px;
+}
+
+.sky-flyers-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 240px;
+  pointer-events: none;
+  z-index: 15;
+  overflow: hidden;
+}
+
+.sky-flyer {
+  position: absolute;
+  pointer-events: none;
+  transition-property: left, top;
+  transition-duration: 95ms;
+  transition-timing-function: linear;
+}
+
+.sky-flyer-emoji {
+  line-height: 26px;
+}
+
 .grass-band {
   position: absolute;
   top: 205px;
@@ -1130,6 +1476,96 @@ onUnload(() => {
   right: 0;
   bottom: 0;
   background-color: #4CD07E;
+  overflow: hidden;
+}
+
+.hill-left {
+  position: absolute;
+  top: -18px;
+  left: -24px;
+  width: 140px;
+  height: 54px;
+  border-radius: 70px;
+  background-color: #34C26B;
+}
+
+.hill-right {
+  position: absolute;
+  top: -16px;
+  right: -24px;
+  width: 140px;
+  height: 54px;
+  border-radius: 70px;
+  background-color: #34C26B;
+}
+
+/* 左右两侧快捷功能圆标 */
+.float-left-btn {
+  position: absolute;
+  top: 138px;
+  left: 12px;
+  align-items: center;
+  z-index: 30;
+}
+
+.float-right-btn-1 {
+  position: absolute;
+  top: 138px;
+  right: 12px;
+  align-items: center;
+  z-index: 30;
+}
+
+.float-right-btn-2 {
+  position: absolute;
+  top: 202px;
+  right: 12px;
+  align-items: center;
+  z-index: 30;
+}
+
+.float-icon-circle {
+  width: 42px;
+  height: 42px;
+  border-radius: 21px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+}
+
+.float-circle-pink {
+  background-color: #FDE68A;
+}
+
+.float-circle-sky {
+  background-color: #BAE6FD;
+}
+
+.float-circle-rose {
+  background-color: #FECDD3;
+}
+
+.float-emoji {
+  font-size: 22px;
+}
+
+.float-label-pill {
+  margin-top: -5px;
+  background-color: #1A1A1A;
+  padding-top: 1px;
+  padding-bottom: 1px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-radius: 6px;
+}
+
+.float-label-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
 }
 
 .top-overlay {
@@ -1204,45 +1640,203 @@ onUnload(() => {
 }
 
 .city-canvas {
-  width: 344px;
-  align-items: center;
-  justify-content: center;
+  width: 360px;
+  height: 350px;
+  position: relative;
   overflow: visible;
   transition-property: transform;
   transition-duration: 380ms;
   transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 
-.city-row {
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: flex-end;
-  width: 336px;
-  padding-top: 10px;
-  margin-bottom: 2px;
-  position: relative;
-  overflow: visible;
-  z-index: 1;
+.iso-ground-diamond {
+  position: absolute;
+  left: 55px;
+  top: 65px;
+  width: 250px;
+  height: 250px;
+  background-color: #374151;
+  border-radius: 18px;
+  border-width: 6px;
+  border-style: solid;
+  border-color: #6B7280;
+  transform: rotate(45deg) scaleY(0.72);
+  opacity: 0.72;
 }
 
-.city-row-focused {
-  z-index: 30;
+/* 周边斜向小路与公园装饰（填补左下、中下、右下空位） */
+.road-diag-left {
+  position: absolute;
+  left: 16px;
+  top: 290px;
+  width: 118px;
+  height: 16px;
+  background-color: #64748B;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #334155;
+  transform: rotate(-28deg);
+  opacity: 0.88;
 }
 
-.building-wrap {
-  width: 78px;
+.road-diag-right {
+  position: absolute;
+  right: 16px;
+  top: 290px;
+  width: 118px;
+  height: 16px;
+  background-color: #64748B;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #334155;
+  transform: rotate(28deg);
+  opacity: 0.88;
+}
+
+.road-center-entry {
+  position: absolute;
+  left: 162px;
+  top: 306px;
+  width: 36px;
+  height: 54px;
+  background-color: #94A3B8;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #334155;
+  opacity: 0.88;
+}
+
+.deco-spot {
+  position: absolute;
+  z-index: 5;
+}
+
+.deco-lg {
+  font-size: 28px;
+}
+
+.deco-md {
+  font-size: 22px;
+}
+
+.deco-sm {
+  font-size: 16px;
+}
+
+.deco-xs {
+  font-size: 13px;
+}
+
+.deco-bl-1 { left: 16px; top: 266px; }
+.deco-bl-2 { left: 48px; top: 296px; }
+.deco-bl-3 { left: 18px; top: 314px; }
+.deco-bl-4 { left: 72px; top: 326px; }
+.deco-bl-5 { left: 76px; top: 274px; }
+
+.deco-bm-1 { left: 164px; top: 318px; z-index: 8; }
+.deco-bm-2 { left: 132px; top: 324px; }
+.deco-bm-3 { left: 204px; top: 324px; }
+.deco-bm-4 { left: 146px; top: 348px; }
+
+.deco-br-1 { right: 16px; top: 268px; }
+.deco-br-2 { right: 56px; top: 302px; }
+.deco-br-3 { right: 24px; top: 318px; }
+.deco-br-4 { right: 78px; top: 326px; }
+.deco-br-5 { right: 82px; top: 278px; }
+
+.iso-building-wrap {
+  position: absolute;
+  width: 76px;
   align-items: center;
-  position: relative;
   overflow: visible;
-  padding-top: 2px;
-  z-index: 1;
   transition-property: transform;
   transition-duration: 280ms;
   transition-timing-function: ease-in-out;
 }
 
-.building-wrap-focused {
-  z-index: 40;
+.iso-building-body {
+  width: 48px;
+  border-radius: 5px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  overflow: hidden;
+}
+
+.iso-roof {
+  width: 100%;
+  height: 8px;
+  border-bottom-width: 2px;
+  border-bottom-style: solid;
+  border-bottom-color: #1A1A1A;
+}
+
+.iso-facade-row {
+  flex: 1;
+  flex-direction: row;
+  width: 100%;
+}
+
+.iso-face-left {
+  flex: 1;
+  align-items: center;
+  padding-top: 2px;
+  border-right-width: 1px;
+  border-right-style: solid;
+  border-right-color: rgba(26, 26, 26, 0.25);
+}
+
+.iso-face-right {
+  flex: 1;
+  align-items: center;
+  padding-top: 2px;
+}
+
+.face-peak-l {
+  background-color: #38BDF8;
+}
+
+.face-peak-r {
+  background-color: #0284C7;
+}
+
+.face-tall-l {
+  background-color: #F0F9FF;
+}
+
+.face-tall-r {
+  background-color: #BAE6FD;
+}
+
+.face-mid-l {
+  background-color: #94A3B8;
+}
+
+.face-mid-r {
+  background-color: #64748B;
+}
+
+.face-house-l {
+  background-color: #FFFBEB;
+}
+
+.face-house-r {
+  background-color: #FDE68A;
+}
+
+.iso-win {
+  width: 12px;
+  height: 4px;
+  margin-top: 3px;
+  border-radius: 1px;
+}
+
+.win-peak {
+  background-color: #E0F2FE;
 }
 
 .prov-label-pill {
@@ -1259,6 +1853,7 @@ onUnload(() => {
   font-size: 10px;
   font-weight: bold;
   color: #FFFFFF;
+  white-space: nowrap;
 }
 
 .rank-ribbon {
@@ -1267,6 +1862,7 @@ onUnload(() => {
   padding-bottom: 3px;
   padding-left: 8px;
   padding-right: 8px;
+  min-width: 64px;
   border-radius: 8px;
   border-width: 2px;
   border-style: solid;
@@ -1279,12 +1875,14 @@ onUnload(() => {
   font-size: 10px;
   font-weight: bold;
   color: #FFFFFF;
+  white-space: nowrap;
 }
 
 .rank-ribbon-bricks {
   font-size: 10px;
   font-weight: bold;
   color: #FFD166;
+  white-space: nowrap;
 }
 
 .building-body {
@@ -1368,9 +1966,9 @@ onUnload(() => {
 }
 
 .avatar-slot {
-  width: 16px;
-  height: 16px;
-  border-radius: 8px;
+  width: 13px;
+  height: 13px;
+  border-radius: 7px;
   margin: 1px;
   background-color: #CBD5E1;
   border-width: 1px;
@@ -1386,7 +1984,7 @@ onUnload(() => {
 }
 
 .avatar-emoji {
-  font-size: 10px;
+  font-size: 8px;
 }
 
 /* 图6 业主悬浮名片 */
@@ -1815,18 +2413,18 @@ onUnload(() => {
 
 .theme-grid {
   flex-direction: row;
+  flex-wrap: wrap;
   justify-content: space-between;
   width: 100%;
-  margin-bottom: 14px;
+  margin-bottom: 10px;
 }
 
 .theme-opt {
-  flex: 1;
+  width: 31%;
   align-items: center;
   padding-top: 8px;
   padding-bottom: 8px;
-  margin-left: 3px;
-  margin-right: 3px;
+  margin-bottom: 8px;
   border-radius: 12px;
   background-color: #F8FAFC;
   border-width: 2px;

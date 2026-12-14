@@ -107,6 +107,29 @@ export const BRICK_THEMES : BrickTheme[] = [
       { icon: '🧸', bg: '#F7EDE4', border: '#D9B99C' },
       { icon: '💌', bg: '#FFEBF0', border: '#F7A8BE' }
     ]
+  },
+  {
+    id: 'qstyle',
+    name: 'Q版萌趣',
+    preview: '🐣',
+    tiles: [
+      { icon: '🐣', bg: '#FEF9C3', border: '#FACC15' },
+      { icon: '🦭', bg: '#E0F2FE', border: '#38BDF8' },
+      { icon: '🦥', bg: '#F5E6D3', border: '#A16207' },
+      { icon: '🦦', bg: '#FFEDD5', border: '#D97706' },
+      { icon: '🦝', bg: '#E2E8F0', border: '#64748B' },
+      { icon: '🦌', bg: '#FFEDD5', border: '#EA580C' },
+      { icon: '🐇', bg: '#FCE7F3', border: '#F472B6' },
+      { icon: '🐤', bg: '#FEF08A', border: '#EAB308' },
+      { icon: '🐡', bg: '#FEF3C7', border: '#F59E0B' },
+      { icon: '🐞', bg: '#FEE2E2', border: '#EF4444' },
+      { icon: '🐌', bg: '#ECFCCB', border: '#65A30D' },
+      { icon: '🧸', bg: '#FDE68A', border: '#B45309' },
+      { icon: '🪆', bg: '#FFE4E6', border: '#F43F5E' },
+      { icon: '🎠', bg: '#F3E8FF', border: '#A855F7' },
+      { icon: '🎡', bg: '#E0E7FF', border: '#6366F1' },
+      { icon: '🍭', bg: '#FCE7F3', border: '#EC4899' }
+    ]
   }
 ]
 

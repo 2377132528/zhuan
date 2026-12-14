@@ -119,19 +119,22 @@
             }"
           ></view>
 
-          <!-- 格斗打击感：爆裂粒子层 -->
+          <!-- 格斗打击感：砖块碎裂成多块往下掉的重力碎片层 -->
           <view
             v-for="p in particles"
             :key="p.id"
-            class="fx-particle"
+            class="fx-shard"
             :style="{
-              left: (p.flying ? p.endX : p.startX) + 'px',
-              top: (p.flying ? p.endY : p.startY) + 'px',
+              left: (p.phase == 0 ? p.startX : (p.phase == 1 ? p.midX : p.endX)) + 'px',
+              top: (p.phase == 0 ? p.startY : (p.phase == 1 ? p.midY : p.endY)) + 'px',
               width: p.size + 'px',
               height: p.size + 'px',
               backgroundColor: p.color,
-              opacity: p.flying ? 0 : 1,
-              transform: p.flying ? 'scale(0.2) rotate(180deg)' : 'scale(1.2) rotate(0deg)'
+              borderColor: p.borderColor,
+              opacity: p.phase == 2 ? 0 : 1,
+              transform: p.phase == 0 ? 'scale(1) rotate(0deg)' : (p.phase == 1 ? 'scale(1.05) rotate(' + p.midRot + 'deg)' : 'scale(0.45) rotate(' + p.endRot + 'deg)'),
+              transitionDuration: p.phase == 2 ? '360ms' : '125ms',
+              transitionTimingFunction: p.phase == 2 ? 'cubic-bezier(0.55, 0.06, 0.68, 0.19)' : 'ease-out'
             }"
           ></view>
 
@@ -382,11 +385,16 @@ type FxParticle = {
   id : number
   startX : number
   startY : number
+  midX : number
+  midY : number
   endX : number
   endY : number
+  midRot : number
+  endRot : number
   size : number
   color : string
-  flying : boolean
+  borderColor : string
+  phase : number // 0=裂开起点, 1=向上外弹, 2=重力加速往下掉
 }
 
 type HitFloat = {
@@ -412,11 +420,11 @@ const collectionState = ref(loadCollectionState())
 const activeBoardBricks = computed<BrickStyleItem[]>(() : BrickStyleItem[] => getActiveBoardBricks(collectionState.value))
 const activeWallpaper = computed<WallpaperItem>(() : WallpaperItem => getWallpaperById(collectionState.value.activeWallpaperId))
 
-// 10x14 紧凑棋盘尺寸自适应
-const cellStep = ref<number>(33)
-const tileGap = ref<number>(3)
-const tileSize = computed<number>(() : number => Math.max(20, cellStep.value - tileGap.value))
-const iconFontSize = computed<number>(() : number => Math.max(14, Math.floor(tileSize.value * 0.6)))
+// 10x14 最大化砖块尺寸自适应（尽量撑满屏幕宽与高，图案更清晰）
+const cellStep = ref<number>(36)
+const tileGap = ref<number>(2)
+const tileSize = computed<number>(() : number => Math.max(24, cellStep.value - tileGap.value))
+const iconFontSize = computed<number>(() : number => Math.max(18, Math.floor(tileSize.value * 0.72)))
 const boardWidth = computed<number>(() : number => levelConfig.value.cols * cellStep.value + tileGap.value)
 const boardHeight = computed<number>(() : number => levelConfig.value.rows * cellStep.value + tileGap.value)
 
@@ -612,15 +620,15 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
 function computeBoardMetrics() : void {
   try {
     const info = uni.getWindowInfo()
-    statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 6 : 28
-    const availW = info.windowWidth - 22
-    const availH = info.windowHeight - statusBarHeight.value - 266
+    statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 4 : 26
+    const availW = info.windowWidth - 14
+    const availH = info.windowHeight - statusBarHeight.value - 208
     const maxStepByW = Math.floor((availW - tileGap.value) / levelConfig.value.cols)
     const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows)
-    const best = Math.min(maxStepByW, maxStepByH, 38)
-    cellStep.value = Math.max(22, best)
+    const best = Math.min(maxStepByW, maxStepByH, 44)
+    cellStep.value = Math.max(26, best)
   } catch (e) {
-    cellStep.value = 32
+    cellStep.value = 36
   }
 }
 
@@ -712,10 +720,16 @@ function triggerScreenShake(intense : boolean) : void {
   }, 130)
 }
 
-function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
+function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : number) : void {
   const step = cellStep.value
   const gap = tileGap.value
-  const half = tileSize.value / 2.0
+  const tSize = tileSize.value
+  const sub = Math.max(7, Math.floor(tSize / 3))
+
+  const boardBricks = activeBoardBricks.value
+  const brickStyle = matchedTypeId > 0
+    ? boardBricks[(matchedTypeId - 1) % boardBricks.length]
+    : boardBricks[0]
 
   const coords : Pos[] = [p1, p2]
   const newRings : BurstRing[] = []
@@ -725,8 +739,6 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
     const pos = coords[i]
     const left = pos.col * step + gap
     const top = pos.row * step + gap
-    const cx = left + half
-    const cy = top + half
 
     newRings.push({
       id: fxSeed++,
@@ -736,21 +748,32 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
       expanded: false
     })
 
-    const countPerTile = combo >= 2 ? 9 : 7
-    for (let k = 0; k < countPerTile; k++) {
-      const angle = (Math.PI * 2 * k) / countPerTile + (i * 0.4)
-      const dist = (combo >= 2 ? 54 : 40) + ((k % 3) * 10)
-      const pSize = (k % 2 == 0) ? 9 : 6
-      newParticles.push({
-        id: fxSeed++,
-        startX: cx - pSize / 2,
-        startY: cy - pSize / 2,
-        endX: cx + Math.cos(angle) * dist - pSize / 2,
-        endY: cy + Math.sin(angle) * dist - pSize / 2,
-        size: pSize,
-        color: PARTICLE_COLORS[(k + combo + i * 2) % PARTICLE_COLORS.length],
-        flying: false
-      })
+    // 每块砖碎裂成 3×3 共 9 块带原色与黑边的实体碎片，先微弹起再受重力向下坠落！
+    for (let sr = 0; sr < 3; sr++) {
+      for (let sc = 0; sc < 3; sc++) {
+        const sx = left + sc * sub
+        const sy = top + sr * sub
+        const dirX = (sc - 1) * 16 + ((sr % 2 == 0) ? -5 : 5)
+        const popY = -12 - (2 - sr) * 7 - ((sc == 1) ? 6 : 0)
+        const fallY = 92 + sr * 22 + ((sc * 17 + i * 13) % 36)
+        const rotSign = (sc - 1 >= 0) ? 1 : -1
+        const isSpark = (sr == 1 && sc == 1)
+        newParticles.push({
+          id: fxSeed++,
+          startX: sx,
+          startY: sy,
+          midX: sx + dirX,
+          midY: sy + popY,
+          endX: sx + dirX * 2.1,
+          endY: sy + fallY,
+          midRot: rotSign * (30 + sr * 18),
+          endRot: rotSign * (160 + (sr + sc) * 45),
+          size: isSpark ? sub + 1 : sub,
+          color: isSpark ? '#FFD166' : brickStyle.bg,
+          borderColor: isSpark ? '#D97706' : '#1A1A1A',
+          phase: 0
+        })
+      }
     }
   }
 
@@ -772,12 +795,13 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
   particles.value = particles.value.concat(newParticles)
   hitFloats.value = hitFloats.value.concat([newFloat])
 
-  setTimeout(() => {
-    const rIds = new Set<number>()
-    for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
-    const pIds = new Set<number>()
-    for (let i = 0; i < newParticles.length; i++) pIds.add(newParticles[i].id)
+  const rIds = new Set<number>()
+  for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
+  const pIds = new Set<number>()
+  for (let i = 0; i < newParticles.length; i++) pIds.add(newParticles[i].id)
 
+  // 第 1 阶段（20ms）：碎裂并向四周微弹起
+  setTimeout(() => {
     burstRings.value = burstRings.value.map((item : BurstRing) : BurstRing => {
       if (rIds.has(item.id)) {
         return { id: item.id, left: item.left, top: item.top, color: item.color, expanded: true }
@@ -790,11 +814,16 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
           id: item.id,
           startX: item.startX,
           startY: item.startY,
+          midX: item.midX,
+          midY: item.midY,
           endX: item.endX,
           endY: item.endY,
+          midRot: item.midRot,
+          endRot: item.endRot,
           size: item.size,
           color: item.color,
-          flying: true
+          borderColor: item.borderColor,
+          phase: 1
         }
       }
       return item
@@ -807,16 +836,36 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number) : void {
     })
   }, 20)
 
+  // 第 2 阶段（145ms）：受重力加速往下坠落并旋转消散
   setTimeout(() => {
-    const rIds = new Set<number>()
-    for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
-    const pIds = new Set<number>()
-    for (let i = 0; i < newParticles.length; i++) pIds.add(newParticles[i].id)
+    particles.value = particles.value.map((item : FxParticle) : FxParticle => {
+      if (pIds.has(item.id)) {
+        return {
+          id: item.id,
+          startX: item.startX,
+          startY: item.startY,
+          midX: item.midX,
+          midY: item.midY,
+          endX: item.endX,
+          endY: item.endY,
+          midRot: item.midRot,
+          endRot: item.endRot,
+          size: item.size,
+          color: item.color,
+          borderColor: item.borderColor,
+          phase: 2
+        }
+      }
+      return item
+    })
+  }, 145)
 
+  // 动画结束后清理节点
+  setTimeout(() => {
     burstRings.value = burstRings.value.filter((item : BurstRing) : boolean => !rIds.has(item.id))
     particles.value = particles.value.filter((item : FxParticle) : boolean => !pIds.has(item.id))
     hitFloats.value = hitFloats.value.filter((item : HitFloat) : boolean => item.id != floatId)
-  }, 460)
+  }, 540)
 }
 
 function stopTimer() : void {
@@ -948,7 +997,7 @@ function pushUndoSnapshot() : void {
   }
 }
 
-function triggerMatchEffects(p1 : Pos, p2 : Pos) : void {
+function triggerMatchEffects(p1 : Pos, p2 : Pos, matchedTypeId : number) : void {
   addEliminatedBricks(2)
   try {
     uni.vibrateShort({})
@@ -965,7 +1014,7 @@ function triggerMatchEffects(p1 : Pos, p2 : Pos) : void {
 
   playSfx(comboCount.value >= 2 ? 'combo' : 'match')
   triggerScreenShake(comboCount.value >= 2)
-  spawnMatchImpactFx(p1, p2, comboCount.value)
+  spawnMatchImpactFx(p1, p2, comboCount.value, matchedTypeId)
 
   if (comboCount.value >= 2) {
     const idx = Math.min(COMBO_TEXTS.length - 1, comboCount.value - 2)
@@ -1112,31 +1161,47 @@ function handleTapTile(r : number, c : number) : void {
     return
   }
 
+  const clickedType = grid.value[r][c]
   const now = Date.now()
   const isDoubleTap = (lastTapRow.value == r && lastTapCol.value == c && (now - lastTapAt.value) <= 360)
 
+  // 1. 若已选中另一块且满足同行/同列直连消除 -> 立即消除
+  const sel = selectedPos.value
+  if (sel != null && (sel.row != r || sel.col != c) && canDirectMatch(grid.value, sel.row, sel.col, r, c)) {
+    lastTapAt.value = 0
+    pushUndoSnapshot()
+    const next = cloneGrid(grid.value)
+    next[sel.row][sel.col] = 0
+    next[r][c] = 0
+    grid.value = next
+    steps.value += 1
+    triggerMatchEffects(sel, { row: r, col: c }, clickedType)
+    checkPostMoveState()
+    return
+  }
+
+  // 2. 相邻有同款砖块 -> 单击直接秒消！
+  const adj = findAdjacentIdenticalNeighbor(grid.value, r, c)
+  if (adj != null) {
+    lastTapAt.value = 0
+    pushUndoSnapshot()
+    const next = cloneGrid(grid.value)
+    next[r][c] = 0
+    next[adj.row][adj.col] = 0
+    grid.value = next
+    steps.value += 1
+    triggerMatchEffects({ row: r, col: c }, adj, clickedType)
+    checkPostMoveState()
+    return
+  }
+
+  // 3. 非相邻砖块双击 -> 震动 + 全盘所有同款砖块左右摇摆高亮！
   if (isDoubleTap) {
     lastTapAt.value = 0
     lastTapRow.value = -1
     lastTapCol.value = -1
-
-    // 1. 双击相邻同款砖块 -> 直接秒消！
-    const adj = findAdjacentIdenticalNeighbor(grid.value, r, c)
-    if (adj != null) {
-      pushUndoSnapshot()
-      const next = cloneGrid(grid.value)
-      next[r][c] = 0
-      next[adj.row][adj.col] = 0
-      grid.value = next
-      steps.value += 1
-      triggerMatchEffects({ row: r, col: c }, adj)
-      checkPostMoveState()
-      return
-    }
-
-    // 2. 非相邻砖块双击 -> 震动 + 全盘所有同款砖块左右摇摆高亮！
     selectedPos.value = null
-    triggerSameTypeWobble(grid.value[r][c])
+    triggerSameTypeWobble(clickedType)
     return
   }
 
@@ -1144,26 +1209,9 @@ function handleTapTile(r : number, c : number) : void {
   lastTapCol.value = c
   lastTapAt.value = now
 
-  const sel = selectedPos.value
-  if (sel == null) {
-    playSfx('tap')
-    selectedPos.value = { row: r, col: c }
-    return
-  }
-  if (sel.row == r && sel.col == c) {
+  if (sel != null && sel.row == r && sel.col == c) {
     playSfx('tap')
     selectedPos.value = null
-    return
-  }
-  if (canDirectMatch(grid.value, sel.row, sel.col, r, c)) {
-    pushUndoSnapshot()
-    const next = cloneGrid(grid.value)
-    next[sel.row][sel.col] = 0
-    next[r][c] = 0
-    grid.value = next
-    steps.value += 1
-    triggerMatchEffects(sel, { row: r, col: c })
-    checkPostMoveState()
   } else {
     playSfx('tap')
     selectedPos.value = { row: r, col: c }
@@ -1199,12 +1247,13 @@ function onBoardTouchEnd() : void {
   if (plan.maxSteps > 0 && moveSteps >= 1) {
     const sim = simulateSlideMove(grid.value, plan, moveSteps)
     if (sim.matched && sim.partnerPos != null) {
+      const matchedType = sim.newGrid[sim.movedPos.row][sim.movedPos.col]
       pushUndoSnapshot()
       sim.newGrid[sim.movedPos.row][sim.movedPos.col] = 0
       sim.newGrid[sim.partnerPos.row][sim.partnerPos.col] = 0
       grid.value = sim.newGrid
       steps.value += 1
-      triggerMatchEffects(sim.movedPos, sim.partnerPos)
+      triggerMatchEffects(sim.movedPos, sim.partnerPos, matchedType)
       checkPostMoveState()
       return
     }
@@ -1214,13 +1263,14 @@ function onBoardTouchEnd() : void {
   if (swipePx >= 12) {
     const directPartner = findDirectMatchInDirection(grid.value, sr, sc, plan.dr, plan.dc)
     if (directPartner != null) {
+      const matchedType = grid.value[sr][sc]
       pushUndoSnapshot()
       const next = cloneGrid(grid.value)
       next[sr][sc] = 0
       next[directPartner.row][directPartner.col] = 0
       grid.value = next
       steps.value += 1
-      triggerMatchEffects({ row: sr, col: sc }, directPartner)
+      triggerMatchEffects({ row: sr, col: sc }, directPartner, matchedType)
       checkPostMoveState()
       return
     }
@@ -1369,6 +1419,7 @@ function executeProp(key : string) : void {
     if (pair.length < 2) {
       return
     }
+    const matchedType = grid.value[pair[0].row][pair[0].col]
     changePropCount('eliminate', -1)
     pushUndoSnapshot()
     const next = cloneGrid(grid.value)
@@ -1376,7 +1427,7 @@ function executeProp(key : string) : void {
     next[pair[1].row][pair[1].col] = 0
     grid.value = next
     steps.value += 1
-    triggerMatchEffects(pair[0], pair[1])
+    triggerMatchEffects(pair[0], pair[1], matchedType)
     checkPostMoveState()
   }
 }
@@ -1481,9 +1532,9 @@ onUnload(() => {
 .game-page {
   flex: 1;
   background-color: #4CD07E;
-  padding-left: 12px;
-  padding-right: 12px;
-  padding-bottom: 24px;
+  padding-left: 5px;
+  padding-right: 5px;
+  padding-bottom: 18px;
 }
 
 .status-bar {
@@ -1493,7 +1544,9 @@ onUnload(() => {
 .top-bar {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 8px;
+  padding-left: 4px;
+  padding-right: 4px;
+  margin-bottom: 5px;
 }
 
 .nav-btn-cartoon {
@@ -1544,52 +1597,54 @@ onUnload(() => {
 .hud-row {
   flex-direction: row;
   align-items: center;
-  margin-bottom: 6px;
+  padding-left: 4px;
+  padding-right: 4px;
+  margin-bottom: 4px;
 }
 
 .hud-pill-cartoon {
   flex: 1;
   background-color: #FFFFFF;
-  border-radius: 12px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  margin-right: 6px;
+  border-radius: 10px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  margin-right: 5px;
   align-items: center;
   border-width: 2px;
-  border-bottom-width: 4px;
+  border-bottom-width: 3px;
   border-style: solid;
   border-color: #1A1A1A;
 }
 
 .hud-text {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: bold;
   color: #1A1A1A;
 }
 
 .tool-btn-cartoon {
-  width: 36px;
-  height: 34px;
+  width: 32px;
+  height: 28px;
   background-color: #FFF7D6;
-  border-radius: 11px;
-  margin-left: 5px;
+  border-radius: 9px;
+  margin-left: 4px;
   align-items: center;
   justify-content: center;
   border-width: 2px;
-  border-bottom-width: 4px;
+  border-bottom-width: 3px;
   border-style: solid;
   border-color: #1A1A1A;
 }
 
 .tool-btn-text {
-  font-size: 15px;
+  font-size: 14px;
 }
 
 .banner-slot {
-  height: 28px;
+  height: 22px;
   align-items: center;
   justify-content: center;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
 }
 
 .combo-pill-cartoon {
@@ -1651,11 +1706,11 @@ onUnload(() => {
 }
 
 .board-frame-cartoon {
-  padding: 7px;
+  padding: 3px;
   background-color: #F5E6CA;
-  border-radius: 20px;
-  border-width: 3px;
-  border-bottom-width: 8px;
+  border-radius: 14px;
+  border-width: 2px;
+  border-bottom-width: 6px;
   border-style: solid;
   border-color: #1A1A1A;
   overflow: visible;
@@ -1666,7 +1721,7 @@ onUnload(() => {
 .board-stage {
   position: relative;
   background-color: #D9C4A1;
-  border-radius: 13px;
+  border-radius: 10px;
   overflow: visible;
 }
 
@@ -1740,16 +1795,14 @@ onUnload(() => {
   transition-timing-function: ease-out;
 }
 
-.fx-particle {
+.fx-shard {
   position: absolute;
-  border-radius: 4px;
+  border-radius: 3px;
   border-width: 1px;
   border-style: solid;
-  border-color: #1A1A1A;
   pointer-events: none;
+  z-index: 35;
   transition-property: left, top, transform, opacity;
-  transition-duration: 380ms;
-  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .hit-float {
@@ -1769,22 +1822,24 @@ onUnload(() => {
 .props-bar {
   flex-direction: row;
   justify-content: space-between;
-  padding-top: 10px;
-  padding-bottom: 4px;
+  padding-top: 6px;
+  padding-left: 4px;
+  padding-right: 4px;
+  padding-bottom: 2px;
 }
 
 .prop-btn-3d {
   flex: 1;
-  border-radius: 15px;
-  padding-top: 6px;
-  padding-bottom: 8px;
+  border-radius: 13px;
+  padding-top: 4px;
+  padding-bottom: 5px;
   padding-left: 4px;
   padding-right: 4px;
   margin-left: 4px;
   margin-right: 4px;
   align-items: center;
   border-width: 2px;
-  border-bottom-width: 6px;
+  border-bottom-width: 5px;
   border-style: solid;
   border-color: #1A1A1A;
 }
