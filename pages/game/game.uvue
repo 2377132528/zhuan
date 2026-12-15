@@ -215,17 +215,22 @@
       </view>
     </view>
 
-    <!-- 🌿 图4 同款绿色斜格过场加载页 -->
+    <!-- 🌿 图4 同款绿色斜格过场加载页（右上角→左下角 呼吸式水波纹过渡） -->
     <view v-if="showLoadingOverlay" class="loading-overlay">
       <view class="loading-bg-grid">
-        <view v-for="idx in 20" :key="idx" class="loading-diamond"></view>
+        <view
+          v-for="idx in 20"
+          :key="idx"
+          class="loading-diamond"
+          :style="{ animationDelay: getLoadingDiamondDelay(idx - 1) }"
+        ></view>
       </view>
       <view class="loading-center">
         <text class="loading-sparkle">✨   ✦</text>
         <view class="loading-mascot-circle">
           <text class="loading-mascot-emoji">🐑</text>
         </view>
-        <text class="loading-text">正在为周宝铺设 3D 砖块...</text>
+        <text class="loading-text">正在为 {{ playerNickname }} 铺设 3D 砖块...</text>
       </view>
     </view>
 
@@ -783,6 +788,16 @@ function getPropBadgeText(count : number) : string {
   return count > 0 ? `x${count}` : '夸夸领'
 }
 
+/**
+ * 计算加载页 4x5 斜格从右上角(row=0,col=3)向左下角(row=4,col=0)的呼吸水波纹延迟
+ */
+function getLoadingDiamondDelay(index : number) : string {
+  const row = Math.floor(index / 4)
+  const col = index % 4
+  const diag = row + (3 - col)
+  return (diag * 95) + 'ms'
+}
+
 function stopPkPolling() : void {
   if (pkPollTimerId != 0) {
     clearInterval(pkPollTimerId)
@@ -1231,7 +1246,7 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
     loadingTimerId = setTimeout(() => {
       showLoadingOverlay.value = false
       playCenterRippleIntro()
-    }, 620)
+    }, 1050)
   } else {
     showLoadingOverlay.value = false
     playCenterRippleIntro()
@@ -1258,6 +1273,8 @@ function restoreSavedLevel() : boolean {
   hintMove.value = null
   hintBanner.value = ''
   steps.value = saved.steps
+  extraTimeSec.value = 0
+  showTimeoutModal.value = false
   comboCount.value = 0
   comboBanner.value = ''
   isCleared.value = false
@@ -1265,15 +1282,8 @@ function restoreSavedLevel() : boolean {
   showPkResultModal.value = false
   showPkAbortedModal.value = false
   pkLeaveNotified.value = false
-  if (targetMode == 'pk') {
-    // PK 模式开局所有道具免费赠送 2 次，用完即止，不可夸夸续领
-    propsInv.value = { undo: 2, hint: 2, shuffle: 2, eliminate: 2 }
-    oppPkProgress.value = 0
-    startPkPolling()
-  } else {
-    propsInv.value = loadProps()
-    stopPkPolling()
-  }
+  propsInv.value = loadProps()
+  stopPkPolling()
   resetDragState()
   rippleWaveStep.value = -2
   startTimer(saved.elapsedSec)
@@ -1283,7 +1293,7 @@ function restoreSavedLevel() : boolean {
   loadingTimerId = setTimeout(() => {
     showLoadingOverlay.value = false
     playCenterRippleIntro()
-  }, 550)
+  }, 1000)
   return true
 }
 
@@ -2511,11 +2521,37 @@ onUnload(() => {
   height: 54px;
   margin: 14px;
   border-radius: 12px;
-  background-color: rgba(255, 255, 255, 0.14);
+  background-color: rgba(255, 255, 255, 0.24);
   border-bottom-width: 4px;
   border-bottom-style: solid;
-  border-bottom-color: rgba(16, 122, 63, 0.22);
-  transform: rotate(45deg);
+  border-bottom-color: rgba(16, 122, 63, 0.28);
+  transform: rotate(45deg) scale(0.84);
+  opacity: 0.42;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  animation-name: loadingDiamondWave;
+  animation-duration: 1.15s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+@keyframes loadingDiamondWave {
+  0% {
+    transform: rotate(45deg) scale(0.84);
+    opacity: 0.38;
+  }
+  40% {
+    transform: rotate(45deg) scale(1.24);
+    opacity: 1;
+  }
+  80% {
+    transform: rotate(45deg) scale(0.84);
+    opacity: 0.38;
+  }
+  100% {
+    transform: rotate(45deg) scale(0.84);
+    opacity: 0.38;
+  }
 }
 
 .loading-center {
