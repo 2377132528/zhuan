@@ -1,0 +1,751 @@
+<template>
+  <scroll-view class="pk-page" scroll-y="true">
+    <view class="pk-inner">
+      <!-- 顶部横幅 -->
+      <view class="pk-hero-card">
+        <text class="pk-hero-title">⚔️ 好友在线 1v1 极速 PK</text>
+        <text class="pk-hero-sub">当前身份：{{ myDisplayName }}</text>
+        <view v-if="penaltyRemainMin > 0" class="penalty-tip-bar">
+          <text class="penalty-tip-text">😈 手下败将称号生效中 · 约 {{ penaltyRemainMin }} 分钟后自动消失</text>
+        </view>
+      </view>
+
+      <!-- 状态 A：尚未进入房间（创建房间 / 输入房间号加入） -->
+      <view v-if="roomCode.length == 0" class="card-cartoon">
+        <text class="sec-title">🏟️ 发起或加入 PK 房间</text>
+        <view class="big-create-btn" @click="onCreateRoom">
+          <text class="big-create-text">{{ loading ? '正在创建房间...' : '⚔️ 创建 PK 房间邀请好友' }}</text>
+        </view>
+
+        <view class="join-row">
+          <input
+            class="code-input"
+            v-model="joinCodeInput"
+            placeholder="输入好友的房间号（如 PK1234）"
+            :maxlength="10"
+          />
+          <view class="join-btn" @click="onJoinByInput">
+            <text class="join-btn-text">加入</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 状态 B：已在 PK 房间等待大厅 -->
+      <view v-else class="card-cartoon">
+        <view class="room-head-row">
+          <text class="sec-title">房间号：{{ roomCode }}</text>
+          <view class="copy-pill" @click="onCopyRoomCode">
+            <text class="copy-pill-text">复制房号</text>
+          </view>
+        </view>
+
+        <!-- 双方 VS 头像展示 -->
+        <view class="vs-row">
+          <view class="player-box player-host">
+            <text class="player-avatar">👸🏻</text>
+            <text class="player-name">{{ hostName }}</text>
+            <view class="ready-pill">
+              <text class="ready-pill-text">房主已就位</text>
+            </view>
+          </view>
+
+          <view class="vs-badge">
+            <text class="vs-text">VS</text>
+          </view>
+
+          <view class="player-box" :class="guestJoined ? 'player-guest' : 'player-wait'">
+            <text class="player-avatar">{{ guestJoined ? '👸🏻' : '⏳' }}</text>
+            <text class="player-name">{{ guestJoined ? guestName : '等待好友加入...' }}</text>
+            <view class="ready-pill" :class="guestJoined ? '' : 'ready-pill-gray'">
+              <text class="ready-pill-text">{{ guestJoined ? '挑战者已就位' : '快发微信邀请' }}</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 微信原生分享邀请按钮 -->
+        <button class="share-invite-btn" open-type="share">
+          <text class="share-invite-text">📤 转发给微信好友 · 邀请来 PK</text>
+        </button>
+
+        <!-- 开始 PK 按钮（房主可见）或 等待房主开局提示（挑战者可见） -->
+        <view v-if="isHost && guestJoined" class="start-pk-btn" @click="onStartPkMatch">
+          <text class="start-pk-text">🔥 双方已就位 · 立即开始 PK！</text>
+        </view>
+        <view v-else-if="isHost" class="wait-bar">
+          <text class="wait-bar-text">等待好友点击分享卡片进入房间后即可开始...</text>
+        </view>
+        <view v-else class="wait-bar">
+          <text class="wait-bar-text">已进入房间！等待房主点击开始 PK（即将同步进入）...</text>
+        </view>
+
+        <view class="leave-btn" @click="onLeaveRoom">
+          <text class="leave-btn-text">退出当前房间</text>
+        </view>
+      </view>
+
+      <!-- 🎨 PK 开局前：自由切换自己喜欢的砖块风格 -->
+      <view class="card-cartoon">
+        <text class="sec-title">🎨 赛前选择你的出战砖块风格</text>
+        <text class="sec-sub">双方各自使用自己喜欢的砖块外观，棋盘排布完全一致 100% 公平！</text>
+        <view class="skin-grid">
+          <view
+            v-for="item in themes"
+            :key="item.id"
+            class="skin-chip"
+            :class="selectedThemeId == item.id ? 'skin-chip-active' : ''"
+            @click="onPickSkin(item.id)"
+          >
+            <text class="skin-emoji">{{ item.preview }}</text>
+            <text class="skin-name">{{ item.name }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 📜 PK 规则与 2 小时手下败将惩罚说明 -->
+      <view class="card-cartoon rule-card">
+        <text class="sec-title">📜 好友 PK 规则说明</text>
+        <text class="rule-item">1. 同盘竞速：双方同时挑战完全相同的 10×14 棋盘，顶部实时显示双方完成进度，先清屏者获胜！</text>
+        <text class="rule-item">2. 道具限次：PK 模式所有道具（撤回/提示/洗牌/消一对）开局各免费送 2 次，用完即止，不可夸夸续领！</text>
+        <text class="rule-item">3. 败者惩罚：输家昵称后面会强制加上「(赢家昵称的手下败将)」，持续 2 小时不可手动删除，2 小时后自动解除！</text>
+      </view>
+    </view>
+  </scroll-view>
+</template>
+
+<script setup lang="uts">
+import { ref } from 'vue'
+import { onLoad, onShow, onHide, onUnload, onShareAppMessage } from '@dcloudio/uni-app'
+import { BRICK_THEMES, BrickTheme, getSavedThemeId, saveThemeId } from '../../utils/themes.uts'
+import { loadCollectionState, saveCollectionState } from '../../utils/collection.uts'
+import {
+  getOrCreateUserId,
+  getUserNickname,
+  getDisplayNickname,
+  getPenaltyRemainMinutes
+} from '../../utils/user-identity.uts'
+import { playSfx } from '../../utils/sound.uts'
+
+const myUserId = ref<string>(getOrCreateUserId())
+const myDisplayName = ref<string>(getDisplayNickname())
+const penaltyRemainMin = ref<number>(getPenaltyRemainMinutes())
+
+const themes = ref<BrickTheme[]>(BRICK_THEMES)
+const selectedThemeId = ref<string>(getSavedThemeId())
+
+const loading = ref<boolean>(false)
+const roomCode = ref<string>('')
+const roomSeed = ref<number>(0)
+const joinCodeInput = ref<string>('')
+const isHost = ref<boolean>(false)
+const hostName = ref<string>('')
+const guestName = ref<string>('')
+const guestJoined = ref<boolean>(false)
+const jumpedToGame = ref<boolean>(false)
+
+let pollTimerId : number = 0
+
+function stopPolling() : void {
+  if (pollTimerId != 0) {
+    clearInterval(pollTimerId)
+    pollTimerId = 0
+  }
+}
+
+function applyRoomSnapshot(data : UTSJSONObject) : void {
+  const code = data.getString('roomCode') ?? ''
+  const seed = data.getNumber('seed') ?? 1314
+  const status = data.getString('status') ?? 'waiting'
+  const hostObj = data.getJSON('host')
+  const guestObj = data.getJSON('guest')
+
+  roomCode.value = code
+  roomSeed.value = seed
+
+  if (hostObj != null) {
+    const hUid = hostObj.getString('userId') ?? ''
+    isHost.value = (hUid == myUserId.value)
+    hostName.value = hostObj.getString('nickname') ?? '房主'
+  }
+  if (guestObj != null) {
+    guestJoined.value = true
+    guestName.value = guestObj.getString('nickname') ?? '挑战者'
+  } else {
+    guestJoined.value = false
+    guestName.value = ''
+  }
+
+  if (status == 'playing' && !jumpedToGame.value) {
+    jumpedToGame.value = true
+    stopPolling()
+    const oppName = isHost.value ? guestName.value : hostName.value
+    const encodedOpp = encodeURIComponent(oppName)
+    uni.redirectTo({
+      url: `/pages/game/game?mode=pk&roomCode=${code}&seed=${seed}&oppName=${encodedOpp}`
+    })
+  }
+}
+
+function startPolling() : void {
+  stopPolling()
+  pollTimerId = setInterval(async () => {
+    if (roomCode.value.length == 0 || jumpedToGame.value) {
+      return
+    }
+    try {
+      const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+      const res = await cloudObj.getPkRoom({ roomCode: roomCode.value }) as UTSJSONObject
+      if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+        const data = res.getJSON('data')
+        if (data != null) {
+          applyRoomSnapshot(data)
+        }
+      }
+    } catch (e) {
+      // ignore transient network glitches
+    }
+  }, 1500)
+}
+
+async function onCreateRoom() : Promise<void> {
+  if (loading.value) return
+  playSfx('tap')
+  loading.value = true
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+    const res = await cloudObj.createPkRoom({
+      userId: myUserId.value,
+      nickname: getUserNickname()
+    }) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const data = res.getJSON('data')
+      if (data != null) {
+        applyRoomSnapshot(data)
+        startPolling()
+        uni.showToast({ title: '房间已创建！快点转发邀请好友吧 ⚔️', icon: 'none' })
+      }
+    } else {
+      uni.showToast({ title: (res?.getString('errMsg') ?? '创建失败，请检查云函数是否已部署'), icon: 'none' })
+    }
+  } catch (e) {
+    uni.showToast({ title: '请先在 HBuilderX 上传部署 zhoubao-game 云对象', icon: 'none', duration: 2400 })
+  } finally {
+    loading.value = false
+  }
+}
+
+async function joinRoomByCode(code : string) : Promise<void> {
+  const cleanCode = code.trim().toUpperCase()
+  if (cleanCode.length < 4) {
+    uni.showToast({ title: '请输入正确的房间号', icon: 'none' })
+    return
+  }
+  loading.value = true
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+    const res = await cloudObj.joinPkRoom({
+      roomCode: cleanCode,
+      userId: myUserId.value,
+      nickname: getUserNickname()
+    }) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const data = res.getJSON('data')
+      if (data != null) {
+        applyRoomSnapshot(data)
+        startPolling()
+      }
+    } else {
+      uni.showToast({ title: (res?.getString('errMsg') ?? '加入房间失败'), icon: 'none' })
+    }
+  } catch (e) {
+    uni.showToast({ title: '加入房间失败，请检查网络或云函数部署', icon: 'none' })
+  } finally {
+    loading.value = false
+  }
+}
+
+function onJoinByInput() : void {
+  playSfx('tap')
+  joinRoomByCode(joinCodeInput.value)
+}
+
+async function onStartPkMatch() : Promise<void> {
+  playSfx('prop')
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+    const res = await cloudObj.startPkMatch({
+      roomCode: roomCode.value,
+      userId: myUserId.value
+    }) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const data = res.getJSON('data')
+      if (data != null) {
+        applyRoomSnapshot(data)
+      }
+    } else {
+      uni.showToast({ title: (res?.getString('errMsg') ?? '开局失败'), icon: 'none' })
+    }
+  } catch (e) {
+    uni.showToast({ title: '开局失败，请重试', icon: 'none' })
+  }
+}
+
+function onCopyRoomCode() : void {
+  playSfx('tap')
+  uni.setClipboardData({
+    data: roomCode.value,
+    success: () => {
+      uni.showToast({ title: `已复制房间号 ${roomCode.value}`, icon: 'none' })
+    }
+  })
+}
+
+function onLeaveRoom() : void {
+  playSfx('tap')
+  stopPolling()
+  roomCode.value = ''
+  guestJoined.value = false
+  isHost.value = false
+  jumpedToGame.value = false
+}
+
+function onPickSkin(id : string) : void {
+  playSfx('prop')
+  selectedThemeId.value = id
+  saveThemeId(id)
+
+  const nextState = loadCollectionState()
+  if (id == 'fruit') {
+    nextState.activeSlots = [
+      'u01', 'u02', 'u03', 'u04', 'u05', 'u06', 'u07', 'u08',
+      'u09', 'u10', 'u11', 'u12', 'u13', 'u14', 'u15', 'u16',
+      'b02', 'b03', 'b09', 'b10', 'b11', 'b12', 'b16', 'b18'
+    ]
+  } else if (id == 'animal') {
+    nextState.activeSlots = [
+      'u41', 'u42', 'u43', 'u44', 'u45', 'u46', 'u47', 'u48',
+      'u49', 'u50', 'u51', 'u52', 'u53', 'u54', 'u55', 'u56',
+      'u57', 'u58', 'u59', 'u60', 'u61', 'u62', 'b01', 'b06'
+    ]
+  } else if (id == 'dessert') {
+    nextState.activeSlots = [
+      'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'u24',
+      'u25', 'u26', 'u27', 'u28', 'u29', 'u30', 'u31', 'u32',
+      'b19', 'b20', 'b21', 'b22', 'b23', 'b24', 'u40', 'u33'
+    ]
+  } else if (id == 'classic') {
+    nextState.activeSlots = [
+      'm01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08',
+      'm09', 'm10', 'm11', 'm12', 'm13', 'm14', 'm15', 'm16',
+      'm17', 'm18', 'm19', 'm20', 'm21', 'm22', 'm23', 'm24'
+    ]
+  } else if (id == 'qstyle') {
+    nextState.activeSlots = [
+      'q01', 'q02', 'q03', 'q04', 'q05', 'q06', 'q07', 'q08',
+      'q09', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16',
+      'q17', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23', 'q24'
+    ]
+  }
+  nextState.useCustomInTower = true
+  saveCollectionState(nextState)
+
+  uni.showToast({ title: '已切换出战砖块风格 ✨', icon: 'none', duration: 1000 })
+}
+
+onShareAppMessage(() : OnShareAppMessageReturn => {
+  const code = roomCode.value
+  const name = getDisplayNickname()
+  if (code.length > 0) {
+    return {
+      title: `⚔️ ${name} 邀你《砖了个砖》1v1 PK！输了挂2小时手下败将称号！`,
+      path: `/pages/pk/pk?roomCode=${code}`
+    }
+  }
+  return {
+    title: `⚔️ ${name} 邀你来《周宝的砖了个砖》在线 PK！`,
+    path: '/pages/pk/pk'
+  }
+})
+
+onLoad((options : OnLoadOptions) => {
+  const incomingCode = options['roomCode']
+  if (typeof incomingCode == 'string' && (incomingCode as string).length >= 4) {
+    joinRoomByCode(incomingCode as string)
+  }
+})
+
+onShow(() => {
+  myDisplayName.value = getDisplayNickname()
+  penaltyRemainMin.value = getPenaltyRemainMinutes()
+  selectedThemeId.value = getSavedThemeId()
+  if (roomCode.value.length > 0 && !jumpedToGame.value) {
+    startPolling()
+  }
+})
+
+onHide(() => {
+  stopPolling()
+})
+
+onUnload(() => {
+  stopPolling()
+})
+</script>
+
+<style>
+.pk-page {
+  flex: 1;
+  background-color: #4CD07E;
+}
+
+.pk-inner {
+  padding: 14px;
+  padding-bottom: 32px;
+}
+
+.pk-hero-card {
+  background-color: #1A1A1A;
+  border-radius: 18px;
+  padding: 16px;
+  margin-bottom: 12px;
+  align-items: center;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #FDE047;
+}
+
+.pk-hero-title {
+  font-size: 20px;
+  font-weight: bold;
+  color: #FDE047;
+  margin-bottom: 4px;
+}
+
+.pk-hero-sub {
+  font-size: 13px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+.penalty-tip-bar {
+  margin-top: 8px;
+  background-color: #EF4444;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+}
+
+.penalty-tip-text {
+  font-size: 11px;
+  color: #FFFFFF;
+  font-weight: bold;
+}
+
+.card-cartoon {
+  background-color: #FFFFFF;
+  border-radius: 18px;
+  padding: 14px;
+  margin-bottom: 12px;
+  border-width: 3px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.sec-title {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 8px;
+}
+
+.sec-sub {
+  font-size: 11px;
+  color: #64748B;
+  margin-bottom: 10px;
+}
+
+.big-create-btn {
+  background-color: #EF4444;
+  border-radius: 14px;
+  padding-top: 13px;
+  padding-bottom: 13px;
+  align-items: center;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.big-create-text {
+  font-size: 16px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.join-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+.code-input {
+  flex: 1;
+  height: 40px;
+  background-color: #F8FAFC;
+  border-radius: 10px;
+  padding-left: 12px;
+  padding-right: 12px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #1A1A1A;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  margin-right: 8px;
+}
+
+.join-btn {
+  background-color: #3B82F6;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-radius: 10px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.join-btn-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.room-head-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.copy-pill {
+  background-color: #FEF08A;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-radius: 8px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.copy-pill-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.vs-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.player-box {
+  flex: 1;
+  border-radius: 14px;
+  padding: 10px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.player-host {
+  background-color: #DBEAFE;
+}
+
+.player-guest {
+  background-color: #FFE4E6;
+}
+
+.player-wait {
+  background-color: #F1F5F9;
+}
+
+.player-avatar {
+  font-size: 32px;
+  margin-bottom: 4px;
+}
+
+.player-name {
+  font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+  margin-bottom: 4px;
+  text-align: center;
+}
+
+.ready-pill {
+  background-color: #22C55E;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 99px;
+}
+
+.ready-pill-gray {
+  background-color: #94A3B8;
+}
+
+.ready-pill-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.vs-badge {
+  width: 38px;
+  height: 38px;
+  margin-left: 8px;
+  margin-right: 8px;
+  border-radius: 19px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+}
+
+.vs-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #FDE047;
+}
+
+.share-invite-btn {
+  width: 100%;
+  background-color: #22C55E;
+  border-radius: 12px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.share-invite-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.start-pk-btn {
+  background-color: #EF4444;
+  border-radius: 12px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  align-items: center;
+  margin-bottom: 10px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.start-pk-text {
+  font-size: 15px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+.wait-bar {
+  background-color: #FEF9C3;
+  border-radius: 10px;
+  padding: 9px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.wait-bar-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #854D0E;
+  text-align: center;
+}
+
+.leave-btn {
+  background-color: #F1F5F9;
+  border-radius: 10px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  align-items: center;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.leave-btn-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #475569;
+}
+
+.skin-grid {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.skin-chip {
+  width: 31%;
+  margin-right: 2.3%;
+  margin-bottom: 8px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  border-radius: 12px;
+  background-color: #F8FAFC;
+  align-items: center;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #CBD5E1;
+}
+
+.skin-chip-active {
+  background-color: #FEF08A;
+  border-color: #1A1A1A;
+}
+
+.skin-emoji {
+  font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.skin-name {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.rule-card {
+  background-color: #FEF9C3;
+}
+
+.rule-item {
+  font-size: 12px;
+  color: #1A1A1A;
+  line-height: 20px;
+  margin-bottom: 4px;
+}
+</style>

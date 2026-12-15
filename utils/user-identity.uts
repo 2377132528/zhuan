@@ -1,0 +1,194 @@
+/**
+ * 多用户独立身份管理模块
+ * 依托微信小程序按微信号严格隔离的本地存储，为每位玩家生成永久唯一 userId，
+ * 确保周宝与各位闺蜜的关卡进度、楼层、房产证、砖块/壁纸收藏与夸夸记录 100% 独立互不干扰。
+ */
+
+const KEY_USER_ID = 'zhoubao_uid_v1'
+const KEY_USER_NICKNAME = 'zhoubao_nickname_v1'
+const KEY_PARTNER_NAME = 'zhoubao_partner_name_v1'
+const KEY_PK_PENALTY = 'zhoubao_pk_penalty_v1'
+const KEY_RECORDS_CHECK = 'zhoubao_records_v1'
+
+export type PkPenaltyInfo = {
+  winnerName : string
+  expiresAt : number
+}
+
+let cachedUid : string = ''
+let cachedNickname : string = ''
+let cachedPartnerName : string = ''
+
+function randomSegment() : string {
+  const chars = 'abcdefghjkmnpqrstuvwxyz23456789'
+  let out = ''
+  for (let i = 0; i < 8; i++) {
+    out += chars.charAt(Math.floor(Math.random() * chars.length))
+  }
+  return out
+}
+
+/**
+ * 获取或生成当前玩家的唯一 userId
+ */
+export function getOrCreateUserId() : string {
+  if (cachedUid.length > 0) {
+    return cachedUid
+  }
+  try {
+    const existing = uni.getStorageSync(KEY_USER_ID)
+    if (typeof existing == 'string' && (existing as string).length >= 6) {
+      cachedUid = existing as string
+      return cachedUid
+    }
+  } catch (e) {
+    // ignore
+  }
+
+  const fresh = `u_${Date.now().toString(36)}_${randomSegment()}`
+  cachedUid = fresh
+  try {
+    uni.setStorageSync(KEY_USER_ID, fresh)
+  } catch (e) {
+    // ignore
+  }
+  return cachedUid
+}
+
+/**
+ * 获取当前玩家昵称（已有旧记录的老设备默认“周宝”，新闺蜜玩家默认“小仙女”）
+ */
+export function getUserNickname() : string {
+  if (cachedNickname.length > 0) {
+    return cachedNickname
+  }
+  try {
+    const saved = uni.getStorageSync(KEY_USER_NICKNAME)
+    if (typeof saved == 'string' && (saved as string).trim().length > 0) {
+      cachedNickname = (saved as string).trim()
+      return cachedNickname
+    }
+    // 兼容老设备：若已有历史通关记录，默认保留“周宝”
+    const oldRec = uni.getStorageSync(KEY_RECORDS_CHECK)
+    if (typeof oldRec == 'string' && (oldRec as string).length > 4) {
+      cachedNickname = '周宝'
+      return cachedNickname
+    }
+  } catch (e) {
+    // ignore
+  }
+  cachedNickname = '小仙女'
+  return cachedNickname
+}
+
+/**
+ * 保存自定义昵称
+ */
+export function setUserNickname(name : string) : string {
+  const clean = name.trim()
+  const finalName = clean.length > 0 ? clean.substring(0, 12) : '小仙女'
+  cachedNickname = finalName
+  try {
+    uni.setStorageSync(KEY_USER_NICKNAME, finalName)
+  } catch (e) {
+    // ignore
+  }
+  return finalName
+}
+
+/**
+ * 获取当前玩家设置的对象称呼（默认“对象”，每位玩家独立配置）
+ */
+export function getPartnerName() : string {
+  if (cachedPartnerName.length > 0) {
+    return cachedPartnerName
+  }
+  try {
+    const saved = uni.getStorageSync(KEY_PARTNER_NAME)
+    if (typeof saved == 'string' && (saved as string).trim().length > 0) {
+      cachedPartnerName = (saved as string).trim()
+      return cachedPartnerName
+    }
+  } catch (e) {
+    // ignore
+  }
+  cachedPartnerName = '对象'
+  return cachedPartnerName
+}
+
+/**
+ * 保存当前玩家设置的对象称呼
+ */
+export function setPartnerName(name : string) : string {
+  const clean = name.trim()
+  const finalName = clean.length > 0 ? clean.substring(0, 12) : '对象'
+  cachedPartnerName = finalName
+  try {
+    uni.setStorageSync(KEY_PARTNER_NAME, finalName)
+  } catch (e) {
+    // ignore
+  }
+  return finalName
+}
+
+/**
+ * 施加 PK 落败 2 小时不可删除惩罚：(对方昵称的手下败将)
+ */
+export function applyPkLoserPenalty(winnerNickname : string) : void {
+  const cleanWinner = winnerNickname.trim().length > 0 ? winnerNickname.trim() : '对手'
+  const expiresAt = Date.now() + 2 * 60 * 60 * 1000 // 精确 2 小时
+  try {
+    uni.setStorageSync(KEY_PK_PENALTY, JSON.stringify({
+      winnerName: cleanWinner,
+      expiresAt: expiresAt
+    }))
+  } catch (e) {
+    // ignore
+  }
+}
+
+/**
+ * 读取当前生效中的 PK 落败惩罚（超过 2 小时自动过期删除）
+ */
+export function getActivePkPenalty() : PkPenaltyInfo | null {
+  try {
+    const raw = uni.getStorageSync(KEY_PK_PENALTY)
+    if (typeof raw == 'string' && (raw as string).length > 0) {
+      const obj = JSON.parse(raw as string) as UTSJSONObject
+      const winnerName = obj.getString('winnerName') ?? ''
+      const expiresAt = obj.getNumber('expiresAt') ?? 0
+      if (winnerName.length > 0 && expiresAt > Date.now()) {
+        return {
+          winnerName: winnerName,
+          expiresAt: expiresAt
+        }
+      }
+      // 已满 2 小时，自动删除惩罚
+      uni.removeStorageSync(KEY_PK_PENALTY)
+    }
+  } catch (e) {
+    // ignore
+  }
+  return null
+}
+
+/**
+ * 获取最终对外展示昵称（若处于 2 小时惩罚期内，强制附加不可删除的“(对方昵称的手下败将)”）
+ */
+export function getDisplayNickname() : string {
+  const base = getUserNickname()
+  const penalty = getActivePkPenalty()
+  if (penalty != null) {
+    return `${base}(${penalty.winnerName}的手下败将)`
+  }
+  return base
+}
+
+/**
+ * 获取惩罚剩余分钟数（用于设置页展示倒计时）
+ */
+export function getPenaltyRemainMinutes() : number {
+  const p = getActivePkPenalty()
+  if (p == null) return 0
+  return Math.max(1, Math.ceil((p.expiresAt - Date.now()) / 60000))
+}
