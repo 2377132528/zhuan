@@ -259,6 +259,8 @@ export function findMatchForPosition(grid : number[][], r : number, c : number) 
 
 /**
  * 构建从 (sr, sc) 沿方向 (dr, dc) 推动砖块的推砖计划
+ * 规则：仅推动从起点出发紧邻相连的一段连续砖块；
+ * 仅允许滑入该连续砖块尾部紧邻的连续空格，一旦遇到空格后面的障碍砖块立即停止，不可连带推动空格后的砖块。
  */
 export function buildPushPlan(grid : number[][], sr : number, sc : number, dr : number, dc : number) : PushPlan {
   const rows = grid.length
@@ -269,17 +271,26 @@ export function buildPushPlan(grid : number[][], sr : number, sc : number, dr : 
   let r = sr
   let c = sc
   let idx = 0
-  while (r >= 0 && r < rows && c >= 0 && c < cols) {
+
+  // 第一段：收集从起点开始紧邻相连的连续砖块（例如 1、2、3）
+  while (r >= 0 && r < rows && c >= 0 && c < cols && grid[r][c] > 0) {
     rayPositions.push({ row: r, col: c })
-    if (grid[r][c] > 0) {
-      tileIndices.push(idx)
-    }
+    tileIndices.push(idx)
     r += dr
     c += dc
     idx++
   }
 
-  const maxSteps = rayPositions.length - tileIndices.length
+  // 第二段：紧接着收集连续砖块尾部之后的连续空格；遇到下一个砖块（如 7、8）或边界立刻停止
+  let maxSteps = 0
+  while (r >= 0 && r < rows && c >= 0 && c < cols && grid[r][c] == 0) {
+    rayPositions.push({ row: r, col: c })
+    maxSteps++
+    r += dr
+    c += dc
+    idx++
+  }
+
   return {
     maxSteps: maxSteps,
     dr: dr,
