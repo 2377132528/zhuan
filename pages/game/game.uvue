@@ -5,7 +5,7 @@
     <!-- 顶部栏：避开右侧微信胶囊按钮 -->
     <view class="top-bar">
       <view class="nav-btn-cartoon" @click="goBack">
-        <text class="nav-btn-text">← 返回</text>
+        <text class="nav-btn-text">{{ isPkMode ? '← 退出PK' : '← 返回' }}</text>
       </view>
       <view class="title-pill-cartoon">
         <text class="level-title">{{ levelConfig.title }}</text>
@@ -276,6 +276,24 @@
       </view>
     </view>
 
+    <!-- 🚪 PK 对手退出自动结束弹窗 -->
+    <view v-if="showPkAbortedModal" class="modal-mask">
+      <view class="modal-card-cartoon victory-card">
+        <view class="modal-top-pill">
+          <text class="modal-top-pill-text">🚪 对局已自动结束</text>
+        </view>
+        <text class="victory-title">{{ pkAbortReason }}</text>
+        <text class="victory-sub-meta">你的进度 {{ myPkProgress }}% · 对手进度 {{ oppPkProgress }}%</text>
+
+        <view class="victory-primary-btn-cartoon" @click="goPkLobby">
+          <text class="victory-primary-text">⚔️ 返回 PK 大厅</text>
+        </view>
+        <view class="victory-secondary-btn" @click="exitToHomeDirect">
+          <text class="victory-secondary-text">返回首页</text>
+        </view>
+      </view>
+    </view>
+
     <!-- ⚔️ PK 胜负结算弹窗（含 2 小时手下败将惩罚通知） -->
     <view v-if="showPkResultModal" class="modal-mask">
       <view class="modal-card-cartoon victory-card">
@@ -506,8 +524,11 @@ const pkRoomCode = ref<string>('')
 const pkOpponentName = ref<string>('好友')
 const oppPkProgress = ref<number>(0)
 const showPkResultModal = ref<boolean>(false)
+const showPkAbortedModal = ref<boolean>(false)
+const pkAbortReason = ref<string>('好友退出了房间，本局 PK 已自动结束')
 const pkDidIWin = ref<boolean>(false)
 const pkWinnerName = ref<string>('')
+const pkLeaveNotified = ref<boolean>(false)
 let pkPollTimerId : number = 0
 
 const collectionState = ref(loadCollectionState())
@@ -784,6 +805,16 @@ function applyPkRoomUpdate(data : UTSJSONObject) : void {
   }
 
   const status = data.getString('status') ?? ''
+  if ((status == 'aborted' || status == 'cancelled') && !showPkResultModal.value && !showPkAbortedModal.value) {
+    isCleared.value = true
+    stopTimer()
+    stopPkPolling()
+    playSfx('bounce')
+    pkAbortReason.value = data.getString('endReason') ?? `好友【${pkOpponentName.value}】退出了房间，本局 PK 已自动结束`
+    showPkAbortedModal.value = true
+    return
+  }
+
   if (status == 'finished' && !showPkResultModal.value) {
     const winUid = data.getString('winnerUserId') ?? ''
     const winName = data.getString('winnerNickname') ?? pkOpponentName.value
@@ -829,12 +860,15 @@ async function pushPkProgressNow() : Promise<void> {
 function startPkPolling() : void {
   stopPkPolling()
   pkPollTimerId = setInterval(async () => {
-    if (!isPkMode.value || pkRoomCode.value.length == 0 || showPkResultModal.value) {
+    if (!isPkMode.value || pkRoomCode.value.length == 0 || showPkResultModal.value || showPkAbortedModal.value) {
       return
     }
     try {
       const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
-      const res = await cloudObj.getPkRoom({ roomCode: pkRoomCode.value }) as UTSJSONObject
+      const res = await cloudObj.getPkRoom({
+        roomCode: pkRoomCode.value,
+        userId: myUserId.value
+      }) as UTSJSONObject
       if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
         const data = res.getJSON('data')
         if (data != null) {
@@ -844,7 +878,7 @@ function startPkPolling() : void {
     } catch (e) {
       // ignore
     }
-  }, 1800)
+  }, 1200)
 }
 
 function stopWobbleTimer() : void {
@@ -1173,6 +1207,8 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
   isCleared.value = false
   showVictoryModal.value = false
   showPkResultModal.value = false
+  showPkAbortedModal.value = false
+  pkLeaveNotified.value = false
   if (targetMode == 'pk') {
     // PK 模式开局所有道具免费赠送 2 次，用完即止，不可夸夸续领
     propsInv.value = { undo: 2, hint: 2, shuffle: 2, eliminate: 2 }
@@ -1227,6 +1263,8 @@ function restoreSavedLevel() : boolean {
   isCleared.value = false
   showVictoryModal.value = false
   showPkResultModal.value = false
+  showPkAbortedModal.value = false
+  pkLeaveNotified.value = false
   if (targetMode == 'pk') {
     // PK 模式开局所有道具免费赠送 2 次，用完即止，不可夸夸续领
     propsInv.value = { undo: 2, hint: 2, shuffle: 2, eliminate: 2 }
@@ -1361,7 +1399,7 @@ async function handleVictory() : Promise<void> {
 }
 
 function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
-  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value) {
+  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value || showPkResultModal.value || showPkAbortedModal.value) {
     return
   }
   if (e.touches.length == 0) {
@@ -1797,6 +1835,30 @@ function onVictoryNext() : void {
   }
 }
 
+async function notifyLeavePkRoom() : Promise<void> {
+  if (!isPkMode.value || pkRoomCode.value.length == 0 || pkLeaveNotified.value) {
+    return
+  }
+  pkLeaveNotified.value = true
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+    await cloudObj.leavePkRoom({
+      roomCode: pkRoomCode.value,
+      userId: myUserId.value,
+      nickname: myBaseNickname.value
+    })
+  } catch (e) {
+    // ignore
+  }
+}
+
+function exitToHomeDirect() : void {
+  stopTimer()
+  stopPkPolling()
+  stopRippleTimer()
+  uni.reLaunch({ url: '/pages/index/index' })
+}
+
 function goPkLobby() : void {
   stopTimer()
   stopPkPolling()
@@ -1807,6 +1869,27 @@ function goPkLobby() : void {
 }
 
 function goBack() : void {
+  if (isPkMode.value && !isCleared.value && !showPkResultModal.value && !showPkAbortedModal.value) {
+    playSfx('tap')
+    uni.showModal({
+      title: '退出 PK 房间？',
+      content: '退出后将立刻通知好友并自动结束本局 PK，确定退出吗？',
+      confirmText: '确认退出',
+      confirmColor: '#EF4444',
+      success: async (res) => {
+        if (res.confirm) {
+          isCleared.value = true
+          stopTimer()
+          stopPkPolling()
+          stopRippleTimer()
+          await notifyLeavePkRoom()
+          uni.redirectTo({ url: '/pages/pk/pk' })
+        }
+      }
+    })
+    return
+  }
+
   persistCurrentProgress()
   stopTimer()
   stopPkPolling()
@@ -1865,6 +1948,9 @@ onLoad((options : OnLoadOptions) => {
 })
 
 onUnload(() => {
+  if (isPkMode.value && !isCleared.value && !showPkResultModal.value && !showPkAbortedModal.value) {
+    notifyLeavePkRoom()
+  }
   persistCurrentProgress()
   stopTimer()
   stopPkPolling()

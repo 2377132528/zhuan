@@ -166,12 +166,32 @@ function applyRoomSnapshot(data : UTSJSONObject) : void {
     isHost.value = (hUid == myUserId.value)
     hostName.value = hostObj.getString('nickname') ?? '房主'
   }
-  if (guestObj != null) {
+  if (guestObj != null && (guestObj.getString('userId') ?? '').length > 0) {
     guestJoined.value = true
     guestName.value = guestObj.getString('nickname') ?? '挑战者'
   } else {
+    // 如果之前有好友在房间里现在退出了，给房主一个明确的退出提醒！
+    if (guestJoined.value && isHost.value) {
+      const leftName = guestName.value.length > 0 ? guestName.value : '好友'
+      uni.showToast({
+        title: `🚪 ${leftName} 退出了房间`,
+        icon: 'none',
+        duration: 2200
+      })
+    }
     guestJoined.value = false
     guestName.value = ''
+  }
+
+  if (status == 'cancelled' || status == 'aborted') {
+    const reason = data.getString('endReason') ?? '对方已退出房间，房间已解散'
+    stopPolling()
+    roomCode.value = ''
+    guestJoined.value = false
+    isHost.value = false
+    jumpedToGame.value = false
+    uni.showToast({ title: reason, icon: 'none', duration: 2400 })
+    return
   }
 
   if (status == 'playing' && !jumpedToGame.value) {
@@ -206,6 +226,19 @@ function startPolling() : void {
   }, 1500)
 }
 
+function extractErrMsg(e : any | null, fallback : string) : string {
+  if (e == null) return fallback
+  try {
+    const str = String(e)
+    if (str.length > 0 && str != '[object Object]') {
+      return str
+    }
+  } catch (err) {
+    // ignore
+  }
+  return fallback
+}
+
 async function onCreateRoom() : Promise<void> {
   if (loading.value) return
   playSfx('tap')
@@ -224,10 +257,15 @@ async function onCreateRoom() : Promise<void> {
         uni.showToast({ title: '房间已创建！快点转发邀请好友吧 ⚔️', icon: 'none' })
       }
     } else {
-      uni.showToast({ title: (res?.getString('errMsg') ?? '创建失败，请检查云函数是否已部署'), icon: 'none' })
+      uni.showToast({ title: (res?.getString('errMsg') ?? '创建失败'), icon: 'none', duration: 2500 })
     }
-  } catch (e) {
-    uni.showToast({ title: '请先在 HBuilderX 上传部署 zhoubao-game 云对象', icon: 'none', duration: 2400 })
+  } catch (e : any | null) {
+    console.error('createPkRoom error:', e)
+    uni.showModal({
+      title: '创建房间失败',
+      content: extractErrMsg(e, '请确认已上传部署 zhoubao-game 云对象并配置微信小程序 request 合法域名'),
+      showCancel: false
+    })
   } finally {
     loading.value = false
   }
@@ -254,10 +292,15 @@ async function joinRoomByCode(code : string) : Promise<void> {
         startPolling()
       }
     } else {
-      uni.showToast({ title: (res?.getString('errMsg') ?? '加入房间失败'), icon: 'none' })
+      uni.showToast({ title: (res?.getString('errMsg') ?? '加入房间失败'), icon: 'none', duration: 2500 })
     }
-  } catch (e) {
-    uni.showToast({ title: '加入房间失败，请检查网络或云函数部署', icon: 'none' })
+  } catch (e : any | null) {
+    console.error('joinPkRoom error:', e)
+    uni.showModal({
+      title: '加入房间失败',
+      content: extractErrMsg(e, '请检查网络、云函数部署及微信小程序 request 合法域名'),
+      showCancel: false
+    })
   } finally {
     loading.value = false
   }
@@ -299,13 +342,22 @@ function onCopyRoomCode() : void {
   })
 }
 
-function onLeaveRoom() : void {
+async function onLeaveRoom() : Promise<void> {
   playSfx('tap')
+  const curCode = roomCode.value
   stopPolling()
   roomCode.value = ''
   guestJoined.value = false
   isHost.value = false
   jumpedToGame.value = false
+  if (curCode.length > 0) {
+    try {
+      const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+      await cloudObj.leavePkRoom({ roomCode: curCode, userId: myUserId.value })
+    } catch (e) {
+      // ignore
+    }
+  }
 }
 
 function onPickSkin(id : string) : void {

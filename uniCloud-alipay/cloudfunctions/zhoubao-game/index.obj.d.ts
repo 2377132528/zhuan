@@ -9,6 +9,7 @@ declare const joinPkRoom : AnyFunction
 declare const startPkMatch : AnyFunction
 declare const getPkRoom : AnyFunction
 declare const syncPkProgress : AnyFunction
+declare const leavePkRoom : AnyFunction
 
 export {
   getSummary,
@@ -19,5 +20,6 @@ export {
   joinPkRoom,
   startPkMatch,
   getPkRoom,
-  syncPkProgress
+  syncPkProgress,
+  leavePkRoom
 }
