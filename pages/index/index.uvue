@@ -6,26 +6,18 @@
       <text class="cloud-left">☁️</text>
       <text class="cloud-right">☁️</text>
       <view class="sky-blimp">
-        <text class="sky-blimp-text">🎈 周宝专属城</text>
+        <text class="sky-blimp-text">🎈 {{ playerNickname }}专属城</text>
       </view>
       <text class="sky-rainbow">🌈</text>
       <text class="sky-sun">☀️</text>
     </view>
 
-    <!-- 随机飞行装饰层：小飞机、小鸟、小风筝（pointer-events: none 不挡点击） -->
+    <!-- 纯 CSS GPU 飞行装饰层：小飞机、小鸟、小风筝（零 JS 定时器，满帧 60fps） -->
     <view class="sky-flyers-layer">
-      <view
-        v-for="f in skyFlyers"
-        :key="f.id"
-        class="sky-flyer"
-        :style="{
-          left: f.x + 'px',
-          top: f.y + 'px',
-          transform: f.dir < 0 ? 'scaleX(-1)' : 'scaleX(1)'
-        }"
-      >
-        <text class="sky-flyer-emoji" :style="{ fontSize: f.size + 'px' }">{{ f.icon }}</text>
-      </view>
+      <view class="sky-flyer flyer-plane"><text class="sky-flyer-emoji-lg">✈️</text></view>
+      <view class="sky-flyer flyer-bird"><text class="sky-flyer-emoji-md">🐦</text></view>
+      <view class="sky-flyer flyer-kite"><text class="sky-flyer-emoji-lg">🪁</text></view>
+      <view class="sky-flyer flyer-dove"><text class="sky-flyer-emoji-sm">🕊️</text></view>
     </view>
 
     <!-- 底部草地背景 + 远景小山丘 -->
@@ -41,6 +33,15 @@
       </view>
       <view class="float-label-pill">
         <text class="float-label-text">砖块馆</text>
+      </view>
+    </view>
+
+    <view class="float-left-btn-2" @click="goPkLobby">
+      <view class="float-icon-circle float-circle-pk">
+        <text class="float-emoji">⚔️</text>
+      </view>
+      <view class="float-label-pill float-label-pk">
+        <text class="float-label-text">好友PK</text>
       </view>
     </view>
 
@@ -113,16 +114,17 @@
         <view class="deco-spot deco-br-4"><text class="deco-sm">🌼🌿</text></view>
         <view class="deco-spot deco-br-5"><text class="deco-sm">🌲</text></view>
 
-        <!-- 34 个省市 3D 立体楼盘（按 depth=gx+gy 绝对定位与层级叠放） -->
+        <!-- 34 个省市 3D 立体楼盘（纯 CSS GPU 水波纹起伏，零 JS 定时重绘） -->
         <view
           v-for="b in provinceBuildings"
           :key="b.id"
           class="iso-building-wrap"
+          :class="focusedBuildingId.length == 0 ? 'iso-wave-bob' : (focusedBuildingId == b.id ? 'iso-focused-lift' : '')"
           :style="{
             left: b.leftPx + 'px',
             top: b.topPx + 'px',
             zIndex: focusedBuildingId == b.id ? 200 : b.zIndex,
-            transform: getBuildingWaveTransform(b)
+            animationDelay: (b.depth * 180) + 'ms'
           }"
           @click.stop="onTapBuilding(b)"
         >
@@ -182,11 +184,11 @@
             <view class="owner-avatar-box">
               <text class="owner-avatar-big">👸🏻</text>
             </view>
-            <text class="owner-name">周宝</text>
+            <text class="owner-name">{{ playerNickname }}</text>
           </view>
           <view class="owner-white-body">
             <text class="owner-city">{{ focusedBuilding.name }} · {{ focusedBuilding.city }}</text>
-            <text class="owner-sub">周宝累计搬砖</text>
+            <text class="owner-sub">{{ playerNickname }}累计搬砖</text>
             <text class="owner-bricks">{{ totalBricks }} 砖</text>
             <text class="owner-deed-mini">专属房产：{{ focusedBuilding.deedTip }}</text>
           </view>
@@ -351,7 +353,13 @@
                     :style="{ backgroundColor: isBrickUnlocked(bk.id) ? bk.bg : '#E2E8F0' }"
                     @click="onTapCatalogBrick(bk)"
                   >
-                    <text class="cat-brick-emoji">{{ isBrickUnlocked(bk.id) ? bk.icon : '🔒' }}</text>
+                    <image
+                      v-if="isBrickUnlocked(bk.id) && bk.id.startsWith('m')"
+                      class="cat-brick-img"
+                      :src="'/static/mahjong/' + bk.id + '.png'"
+                      mode="aspectFit"
+                    ></image>
+                    <text v-else class="cat-brick-emoji">{{ isBrickUnlocked(bk.id) ? bk.icon : '🔒' }}</text>
                     <text class="cat-brick-name">{{ isBrickUnlocked(bk.id) ? bk.name : '破纪录解锁' }}</text>
                   </view>
                 </view>
@@ -368,9 +376,15 @@
                 >
                   <view
                     class="slot-tile-box"
-                    :style="{ backgroundColor: slotItem.brick.bg, borderBottomColor: slotItem.brick.border }"
+                    :style="{ backgroundColor: slotItem.brick.bg, borderBottomColor: slotItem.brick.id.startsWith('m') ? '#15803D' : slotItem.brick.border }"
                   >
-                    <text class="slot-tile-emoji">{{ slotItem.brick.icon }}</text>
+                    <image
+                      v-if="slotItem.brick.id.startsWith('m')"
+                      class="slot-tile-img"
+                      :src="'/static/mahjong/' + slotItem.brick.id + '.png'"
+                      mode="aspectFit"
+                    ></image>
+                    <text v-else class="slot-tile-emoji">{{ slotItem.brick.icon }}</text>
                   </view>
                   <view class="slot-replace-btn" @click="openReplacePicker(slotItem.slotIndex)">
                     <text class="slot-replace-text">更换</text>
@@ -543,6 +557,25 @@
           <text class="resume-close-text">✕</text>
         </view>
 
+        <text class="setting-sub">👤 我的玩家昵称（各账号数据独立）</text>
+        <input
+          class="nickname-input"
+          v-model="nicknameDraft"
+          placeholder="输入你的专属昵称"
+          :maxlength="12"
+        />
+        <view v-if="penaltyRemainMin > 0" class="penalty-lock-banner">
+          <text class="penalty-lock-text">😈 败将惩罚生效中：{{ playerNickname }}（剩 {{ penaltyRemainMin }} 分钟自动消失，不可删除）</text>
+        </view>
+
+        <text class="setting-sub">💘 我的对象称呼（领道具时夸 TA）</text>
+        <input
+          class="nickname-input"
+          v-model="partnerDraft"
+          placeholder="例如：老公、小王、我家那位"
+          :maxlength="12"
+        />
+
         <text class="setting-sub">🎨 选择 3D 砖块皮肤</text>
         <view class="theme-grid">
           <view
@@ -561,7 +594,11 @@
           <text class="setting-row-text">{{ soundMuted ? '🔇 打击音效：已关闭（点击开启）' : '🔊 打击音效：已开启（点击静音）' }}</text>
         </view>
 
-        <view class="resume-btn-red" @click="showThemeModal = false">
+        <view class="setting-row-btn setting-row-warn" @click="onClearCacheAndReset">
+          <text class="setting-row-text-warn">🧹 刷新缓存 / 重置为新玩家账号</text>
+        </view>
+
+        <view class="resume-btn-red" @click="saveSettingsAndClose">
           <text class="resume-btn-red-text">保存并返回</text>
         </view>
       </view>
@@ -571,7 +608,7 @@
 
 <script setup lang="uts">
 import { ref, computed } from 'vue'
-import { onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import { onShow } from '@dcloudio/uni-app'
 import { BRICK_THEMES, BrickTheme, getSavedThemeId, saveThemeId } from '../../utils/themes.uts'
 import { PropertyDeed, formatAssetValue, getPropertyDeedForLevel } from '../../utils/real-estate.uts'
 import {
@@ -597,6 +634,14 @@ import {
   getTotalEliminatedBricks
 } from '../../utils/cloud-service.uts'
 import { isSoundMuted, toggleSoundMute, playSfx } from '../../utils/sound.uts'
+import {
+  getUserNickname,
+  setUserNickname,
+  getDisplayNickname,
+  getPenaltyRemainMinutes,
+  getPartnerName,
+  setPartnerName
+} from '../../utils/user-identity.uts'
 
 type ProvinceBuilding = {
   id : string
@@ -649,7 +694,7 @@ function makeIsoBuilding(
     leftFaceClass = 'face-peak-l'
     rightFaceClass = 'face-peak-r'
     winClass = 'win-peak'
-    sideWins = 7
+    sideWins = 5
   } else if (tier == 'tall') {
     heightPx = 82 - depth * 2
     styleClass = 'bld-tall'
@@ -657,7 +702,7 @@ function makeIsoBuilding(
     leftFaceClass = 'face-tall-l'
     rightFaceClass = 'face-tall-r'
     winClass = 'win-cyan'
-    sideWins = 6
+    sideWins = 4
   } else if (tier == 'house') {
     heightPx = 38
     styleClass = 'bld-house'
@@ -665,7 +710,7 @@ function makeIsoBuilding(
     leftFaceClass = 'face-house-l'
     rightFaceClass = 'face-house-r'
     winClass = 'win-warm'
-    sideWins = 2
+    sideWins = 1
   } else {
     heightPx = 58
     styleClass = 'bld-mid'
@@ -673,7 +718,7 @@ function makeIsoBuilding(
     leftFaceClass = 'face-mid-l'
     rightFaceClass = 'face-mid-r'
     winClass = 'win-blue'
-    sideWins = 4
+    sideWins = 3
   }
 
   const cx = 180 + (gx - gy) * stepX
@@ -761,33 +806,10 @@ const totalBricks = ref<number>(getTotalEliminatedBricks())
 const themes = ref<BrickTheme[]>(BRICK_THEMES)
 const selectedThemeId = ref<string>(getSavedThemeId())
 const soundMuted = ref<boolean>(isSoundMuted())
-
-// 空闲顶部到底部水波纹起伏状态
-const cityWaveRow = ref<number>(0)
-let cityWaveTimerId : number = 0
-
-// 天空随机飞行物：小鸟、小风筝、小飞机
-type SkyFlyer = {
-  id : number
-  icon : string
-  x : number
-  y : number
-  baseY : number
-  speed : number
-  dir : number // 1 向右，-1 向左
-  phase : number
-  amp : number
-  size : number
-}
-
-const FLYER_ICONS : string[] = ['✈️', '🐦', '🪁', '🕊️', '🛩️']
-const skyFlyers = ref<SkyFlyer[]>([
-  { id: 1, icon: '✈️', x: 20, y: 84, baseY: 84, speed: 3.6, dir: 1, phase: 0, amp: 2, size: 22 },
-  { id: 2, icon: '🐦', x: 290, y: 122, baseY: 122, speed: 2.8, dir: -1, phase: 1.2, amp: 6, size: 18 },
-  { id: 3, icon: '🪁', x: 110, y: 148, baseY: 148, speed: 1.8, dir: 1, phase: 2.5, amp: 8, size: 22 },
-  { id: 4, icon: '🕊️', x: 210, y: 98, baseY: 98, speed: 2.4, dir: -1, phase: 4.0, amp: 5, size: 17 }
-])
-let skyFlyerTimerId : number = 0
+const playerNickname = ref<string>(getDisplayNickname())
+const nicknameDraft = ref<string>(getUserNickname())
+const partnerDraft = ref<string>(getPartnerName())
+const penaltyRemainMin = ref<number>(getPenaltyRemainMinutes())
 
 // 局部放大与业主名片状态（图5 & 图6）
 const focusedBuildingId = ref<string>('')
@@ -858,104 +880,17 @@ const focusedBuilding = computed<ProvinceBuilding | null>(() : ProvinceBuilding 
 const cityCameraTransform = computed<string>(() : string => {
   const b = focusedBuilding.value
   if (b == null) {
-    return 'scale(1) translate(0px, 0px)'
+    return 'scale(1) translate3d(0px, 0px, 0px)'
   }
   const tx = Math.round(180 - b.cx)
   const ty = Math.round(175 - b.cy)
-  return `scale(1.75) translate(${tx}px, ${ty}px)`
+  return `scale(1.75) translate3d(${tx}px, ${ty}px, 0px)`
 })
-
-function getBuildingWaveTransform(b : ProvinceBuilding) : string {
-  if (focusedBuildingId.value.length > 0) {
-    if (focusedBuildingId.value == b.id) {
-      return 'translateY(0px) scale(1.06)'
-    }
-    return 'translateY(0px) scale(1)'
-  }
-  // 无操作时：顺着菱形天际线从最顶峰（广东 depth=0）向最前排（depth=9）依次水波纹起伏！
-  if (cityWaveRow.value == b.depth) {
-    return 'translateY(-9px) scale(1.04)'
-  }
-  if (cityWaveRow.value == b.depth + 1) {
-    return 'translateY(-4px) scale(1.01)'
-  }
-  return 'translateY(0px) scale(1)'
-}
 
 function getUnlockedAvatarCount(b : ProvinceBuilding) : number {
   // 因为只有周宝一个人玩，已解锁楼层对应的窗户全部展示周宝头像
   const unlocked = Math.min(9, Math.max(1, summary.value.builtFloors))
   return b.id.length > 0 ? unlocked : 1
-}
-
-function startCityWave() : void {
-  stopCityWave()
-  cityWaveTimerId = setInterval(() => {
-    if (
-      focusedBuildingId.value.length == 0 &&
-      !showCollectionModal.value &&
-      inspectingWallpaper.value == null &&
-      !showResumeModal.value &&
-      !showThemeModal.value
-    ) {
-      cityWaveRow.value = (cityWaveRow.value + 1) % 13
-    }
-  }, 260)
-}
-
-function stopCityWave() : void {
-  if (cityWaveTimerId != 0) {
-    clearInterval(cityWaveTimerId)
-    cityWaveTimerId = 0
-  }
-}
-
-function startSkyFlyers() : void {
-  stopSkyFlyers()
-  skyFlyerTimerId = setInterval(() => {
-    if (showCollectionModal.value || inspectingWallpaper.value != null || showResumeModal.value || showThemeModal.value) {
-      return
-    }
-    const nextList : SkyFlyer[] = []
-    for (let i = 0; i < skyFlyers.value.length; i++) {
-      const f = skyFlyers.value[i]
-      let nx = f.x + f.speed * f.dir
-      let nDir = f.dir
-      let nBaseY = f.baseY
-      let nIcon = f.icon
-      let nSpeed = f.speed
-      const nPhase = f.phase + 0.24
-
-      if (nx > 405 || nx < -45) {
-        nDir = Math.random() > 0.5 ? 1 : -1
-        nx = nDir > 0 ? -36 : 395
-        nBaseY = 72 + Math.floor(Math.random() * 115)
-        nIcon = FLYER_ICONS[Math.floor(Math.random() * FLYER_ICONS.length)]
-        nSpeed = 1.6 + Math.random() * 2.4
-      }
-      const ny = Math.round(nBaseY + Math.sin(nPhase) * f.amp)
-      nextList.push({
-        id: f.id,
-        icon: nIcon,
-        x: Math.round(nx),
-        y: ny,
-        baseY: nBaseY,
-        speed: nSpeed,
-        dir: nDir,
-        phase: nPhase,
-        amp: f.amp,
-        size: f.size
-      })
-    }
-    skyFlyers.value = nextList
-  }, 90)
-}
-
-function stopSkyFlyers() : void {
-  if (skyFlyerTimerId != 0) {
-    clearInterval(skyFlyerTimerId)
-    skyFlyerTimerId = 0
-  }
 }
 
 function onTapBuilding(b : ProvinceBuilding) : void {
@@ -1064,9 +999,9 @@ function selectTheme(id : string) : void {
     ]
   } else if (id == 'classic') {
     nextState.activeSlots = [
-      'u63', 'u64', 'u65', 'u66', 'u67', 'u68', 'u69', 'u70',
-      'u71', 'u72', 'u73', 'u74', 'u75', 'u76', 'b07', 'b08',
-      'u32', 'u33', 'u36', 'u24', 'u25', 'b04', 'b01', 'b05'
+      'm01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08',
+      'm09', 'm10', 'm11', 'm12', 'm13', 'm14', 'm15', 'm16',
+      'm17', 'm18', 'm19', 'm20', 'm21', 'm22', 'm23', 'm24'
     ]
   } else if (id == 'qstyle') {
     nextState.activeSlots = [
@@ -1098,6 +1033,59 @@ function onToggleSound() : void {
   if (!soundMuted.value) {
     playSfx('tap')
   }
+}
+
+function saveSettingsAndClose() : void {
+  playSfx('prop')
+  const saved = setUserNickname(nicknameDraft.value)
+  const savedPartner = setPartnerName(partnerDraft.value)
+  nicknameDraft.value = saved
+  playerNickname.value = getDisplayNickname()
+  penaltyRemainMin.value = getPenaltyRemainMinutes()
+  partnerDraft.value = savedPartner
+  showThemeModal.value = false
+  uni.showToast({
+    title: '昵称与对象称呼已保存 ✨',
+    icon: 'none',
+    duration: 1200
+  })
+}
+
+function goPkLobby() : void {
+  playSfx('tap')
+  uni.navigateTo({
+    url: '/pages/pk/pk'
+  })
+}
+
+function onClearCacheAndReset() : void {
+  playSfx('tap')
+  uni.showModal({
+    title: '确认刷新缓存并重置？',
+    content: '将清空本机旧缓存并重新生成你的独立玩家身份（从第 1 关全新开始），不会影响其他好友的数据哦！',
+    confirmText: '确认重置',
+    confirmColor: '#EF4444',
+    success: (res) => {
+      if (res.confirm) {
+        try {
+          uni.clearStorageSync()
+        } catch (e) {
+          // ignore
+        }
+        showThemeModal.value = false
+        uni.showToast({
+          title: '缓存已刷新，正在重启...',
+          icon: 'none',
+          duration: 1200
+        })
+        setTimeout(() => {
+          uni.reLaunch({
+            url: '/pages/index/index'
+          })
+        }, 600)
+      }
+    }
+  })
 }
 
 function openCollectionModal(tab : string) : void {
@@ -1350,20 +1338,12 @@ initWindowMetrics()
 onShow(() => {
   selectedThemeId.value = getSavedThemeId()
   soundMuted.value = isSoundMuted()
+  nicknameDraft.value = getUserNickname()
+  playerNickname.value = getDisplayNickname()
+  penaltyRemainMin.value = getPenaltyRemainMinutes()
+  partnerDraft.value = getPartnerName()
   collection.value = loadCollectionState()
   refreshData()
-  startCityWave()
-  startSkyFlyers()
-})
-
-onHide(() => {
-  stopCityWave()
-  stopSkyFlyers()
-})
-
-onUnload(() => {
-  stopCityWave()
-  stopSkyFlyers()
 })
 </script>
 
@@ -1460,13 +1440,82 @@ onUnload(() => {
 .sky-flyer {
   position: absolute;
   pointer-events: none;
-  transition-property: left, top;
-  transition-duration: 95ms;
-  transition-timing-function: linear;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
-.sky-flyer-emoji {
+.sky-flyer-emoji-lg {
+  font-size: 22px;
   line-height: 26px;
+}
+
+.sky-flyer-emoji-md {
+  font-size: 18px;
+  line-height: 24px;
+}
+
+.sky-flyer-emoji-sm {
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.flyer-plane {
+  top: 84px;
+  left: -40px;
+  animation-name: flyLTR;
+  animation-duration: 9.5s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.flyer-bird {
+  top: 120px;
+  left: 400px;
+  animation-name: flyRTL;
+  animation-duration: 7.5s;
+  animation-delay: -2.2s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.flyer-kite {
+  top: 146px;
+  left: -40px;
+  animation-name: flyKite;
+  animation-duration: 12s;
+  animation-delay: -4.5s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.flyer-dove {
+  top: 96px;
+  left: 400px;
+  animation-name: flyRTL;
+  animation-duration: 8.8s;
+  animation-delay: -5.5s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes flyLTR {
+  0% { transform: translate3d(0px, 0px, 0px); }
+  50% { transform: translate3d(230px, -8px, 0px); }
+  100% { transform: translate3d(460px, 0px, 0px); }
+}
+
+@keyframes flyRTL {
+  0% { transform: translate3d(0px, 0px, 0px) scaleX(-1); }
+  50% { transform: translate3d(-230px, 8px, 0px) scaleX(-1); }
+  100% { transform: translate3d(-460px, 0px, 0px) scaleX(-1); }
+}
+
+@keyframes flyKite {
+  0% { transform: translate3d(0px, 0px, 0px) rotate(-6deg); }
+  25% { transform: translate3d(115px, -12px, 0px) rotate(6deg); }
+  50% { transform: translate3d(230px, 4px, 0px) rotate(-5deg); }
+  75% { transform: translate3d(345px, -10px, 0px) rotate(5deg); }
+  100% { transform: translate3d(460px, 0px, 0px) rotate(-6deg); }
 }
 
 .grass-band {
@@ -1506,6 +1555,39 @@ onUnload(() => {
   left: 12px;
   align-items: center;
   z-index: 30;
+}
+
+.float-left-btn-2 {
+  position: absolute;
+  top: 202px;
+  left: 12px;
+  align-items: center;
+  z-index: 30;
+}
+
+.float-circle-pk {
+  background-color: #FCA5A5;
+}
+
+.float-label-pk {
+  background-color: #DC2626;
+}
+
+.penalty-lock-banner {
+  width: 100%;
+  background-color: #FEF2F2;
+  border-radius: 8px;
+  padding: 6px 8px;
+  margin-bottom: 10px;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #EF4444;
+}
+
+.penalty-lock-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #DC2626;
 }
 
 .float-right-btn-1 {
@@ -1752,9 +1834,26 @@ onUnload(() => {
   width: 76px;
   align-items: center;
   overflow: visible;
-  transition-property: transform;
-  transition-duration: 280ms;
-  transition-timing-function: ease-in-out;
+}
+
+.iso-wave-bob {
+  will-change: transform;
+  backface-visibility: hidden;
+  animation-name: cityRippleBob;
+  animation-duration: 3.2s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.iso-focused-lift {
+  transform: translate3d(0px, 0px, 0px) scale(1.06);
+}
+
+@keyframes cityRippleBob {
+  0% { transform: translate3d(0px, 0px, 0px); }
+  14% { transform: translate3d(0px, -9px, 0px); }
+  28% { transform: translate3d(0px, 0px, 0px); }
+  100% { transform: translate3d(0px, 0px, 0px); }
 }
 
 .iso-building-body {
@@ -2408,19 +2507,36 @@ onUnload(() => {
   font-size: 13px;
   font-weight: bold;
   color: #1A1A1A;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+}
+
+.nickname-input {
+  width: 100%;
+  height: 38px;
+  background-color: #F8FAFC;
+  border-radius: 10px;
+  padding-left: 12px;
+  padding-right: 12px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #1A1A1A;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  margin-bottom: 12px;
 }
 
 .theme-grid {
   flex-direction: row;
   flex-wrap: wrap;
-  justify-content: space-between;
+  justify-content: flex-start;
   width: 100%;
   margin-bottom: 10px;
 }
 
 .theme-opt {
   width: 31%;
+  margin-right: 2.3%;
   align-items: center;
   padding-top: 8px;
   padding-bottom: 8px;
@@ -2465,6 +2581,17 @@ onUnload(() => {
   font-size: 13px;
   font-weight: bold;
   color: #1A1A1A;
+}
+
+.setting-row-warn {
+  background-color: #FEF2F2;
+  border-color: #EF4444;
+}
+
+.setting-row-text-warn {
+  font-size: 12px;
+  font-weight: bold;
+  color: #DC2626;
 }
 
 /* ⭐ 图2 & 图3 三标签收藏弹窗 */
@@ -2625,6 +2752,11 @@ onUnload(() => {
 
 .slot-tile-emoji {
   font-size: 26px;
+}
+
+.slot-tile-img {
+  width: 44px;
+  height: 44px;
 }
 
 .slot-replace-btn {
@@ -2838,6 +2970,12 @@ onUnload(() => {
 
 .cat-brick-emoji {
   font-size: 22px;
+  margin-bottom: 2px;
+}
+
+.cat-brick-img {
+  width: 28px;
+  height: 30px;
   margin-bottom: 2px;
 }
 

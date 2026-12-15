@@ -181,7 +181,44 @@ const UNLOCKABLE_BRICKS : BrickStyleItem[] = [
   { id: 'q21', name: '梦幻泡泡', icon: '🫧', bg: '#CFFAFE', border: '#06B6D4', isDefault: false },
   { id: 'q22', name: '扑通爱心', icon: '💖', bg: '#FFE4E6', border: '#E11D48', isDefault: false },
   { id: 'q23', name: '软萌雪人', icon: '⛄', bg: '#E0F2FE', border: '#0284C7', isDefault: false },
-  { id: 'q24', name: '幸运星糖', icon: '🌟', bg: '#FEF9C3', border: '#CA8A04', isDefault: false }
+  { id: 'q24', name: '幸运星糖', icon: '🌟', bg: '#FEF9C3', border: '#CA8A04', isDefault: false },
+
+  // 经典麻将系列（完整 35 张纯正国标麻将：中发白、东南西北、1-9万、1-9条、1-9筒、花）
+  { id: 'm01', name: '红中', icon: '中', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm02', name: '发财', icon: '发', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm03', name: '白板', icon: '白', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm04', name: '东风', icon: '东', bg: '#FFFDF5', border: '#1E293B', isDefault: false },
+  { id: 'm05', name: '南风', icon: '南', bg: '#FFFDF5', border: '#1E293B', isDefault: false },
+  { id: 'm06', name: '西风', icon: '西', bg: '#FFFDF5', border: '#1E293B', isDefault: false },
+  { id: 'm07', name: '北风', icon: '北', bg: '#FFFDF5', border: '#1E293B', isDefault: false },
+  { id: 'm08', name: '一万', icon: '1万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm09', name: '二万', icon: '2万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm10', name: '三万', icon: '3万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm11', name: '四万', icon: '4万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm12', name: '五万', icon: '5万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm13', name: '六万', icon: '6万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm14', name: '七万', icon: '7万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm15', name: '八万', icon: '8万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm16', name: '九万', icon: '9万', bg: '#FFFDF5', border: '#DC2626', isDefault: false },
+  { id: 'm17', name: '一条', icon: '1条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm18', name: '二条', icon: '2条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm19', name: '三条', icon: '3条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm20', name: '四条', icon: '4条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm21', name: '五条', icon: '5条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm22', name: '六条', icon: '6条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm23', name: '七条', icon: '7条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm24', name: '八条', icon: '8条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm25', name: '九条', icon: '9条', bg: '#FFFDF5', border: '#15803D', isDefault: false },
+  { id: 'm26', name: '一筒', icon: '1筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm27', name: '二筒', icon: '2筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm28', name: '三筒', icon: '3筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm29', name: '四筒', icon: '4筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm30', name: '五筒', icon: '5筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm31', name: '六筒', icon: '6筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm32', name: '七筒', icon: '7筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm33', name: '八筒', icon: '8筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm34', name: '九筒', icon: '9筒', bg: '#FFFDF5', border: '#1D4ED8', isDefault: false },
+  { id: 'm35', name: '花牌', icon: '花', bg: '#FFFDF5', border: '#DB2777', isDefault: false }
 ]
 
 export const ALL_BRICK_CATALOG : BrickStyleItem[] = DEFAULT_BRICKS.concat(UNLOCKABLE_BRICKS)
@@ -401,13 +438,35 @@ export function saveCollectionState(state : CollectionState) : void {
 }
 
 /**
- * 获取当前游戏棋盘实际使用的 24 个砖块样式数组
+ * 获取当前游戏棋盘实际使用的砖块样式数组（前 24 个使用玩家自定义槽位，并自动补齐至 35 种不重复图案供高难关卡使用）
  */
 export function getActiveBoardBricks(state : CollectionState) : BrickStyleItem[] {
   const list : BrickStyleItem[] = []
+  const usedIds = new Set<string>()
   const ids = state.useCustomInTower ? state.activeSlots : getDefaultActiveSlotIds()
   for (let i = 0; i < ids.length; i++) {
-    list.push(getBrickById(ids[i]))
+    const b = getBrickById(ids[i])
+    list.push(b)
+    usedIds.add(b.id)
+  }
+  // 若当前启用麻将套装，优先用剩余麻将牌补齐到 35 张，确保高难满盘 100% 纯正麻将！
+  const isMahjongMode = ids.length > 0 && ids[0].startsWith('m')
+  if (isMahjongMode) {
+    for (let i = 0; i < ALL_BRICK_CATALOG.length && list.length < 35; i++) {
+      const cand = ALL_BRICK_CATALOG[i]
+      if (cand.id.startsWith('m') && !usedIds.has(cand.id)) {
+        list.push(cand)
+        usedIds.add(cand.id)
+      }
+    }
+  }
+  // 补齐到 35 种互不重复的可爱砖块，支撑硬核 35 种同屏难度
+  for (let i = 0; i < ALL_BRICK_CATALOG.length && list.length < 35; i++) {
+    const cand = ALL_BRICK_CATALOG[i]
+    if (!usedIds.has(cand.id)) {
+      list.push(cand)
+      usedIds.add(cand.id)
+    }
   }
   return list
 }
@@ -451,9 +510,9 @@ export function applyPresetThemeToSlots(themeId : string) : CollectionState {
     ]
   } else if (themeId == 'classic') {
     preset = [
-      'u63', 'u64', 'u65', 'u66', 'u67', 'u68', 'u69', 'u70',
-      'u71', 'u72', 'u73', 'u74', 'u75', 'u76', 'b07', 'b08',
-      'u32', 'u33', 'u36', 'u24', 'u25', 'b04', 'b01', 'b05'
+      'm01', 'm02', 'm03', 'm04', 'm05', 'm06', 'm07', 'm08',
+      'm09', 'm10', 'm11', 'm12', 'm13', 'm14', 'm15', 'm16',
+      'm17', 'm18', 'm19', 'm20', 'm21', 'm22', 'm23', 'm24'
     ]
   } else if (themeId == 'qstyle') {
     preset = [

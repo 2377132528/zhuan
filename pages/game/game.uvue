@@ -9,7 +9,7 @@
       </view>
       <view class="title-pill-cartoon">
         <text class="level-title">{{ levelConfig.title }}</text>
-        <text class="next-deed-mini">目标：{{ nextDeedPreview }}</text>
+        <text class="next-deed-mini">{{ isPkMode ? ('房间号：' + pkRoomCode) : ('目标：' + nextDeedPreview) }}</text>
       </view>
       <view class="capsule-safe-spacer"></view>
     </view>
@@ -22,14 +22,39 @@
       <view class="hud-pill-cartoon">
         <text class="hud-text">👣 {{ steps }}</text>
       </view>
-      <view class="hud-pill-cartoon">
-        <text class="hud-text">⏱ {{ timeText }}</text>
+      <view class="hud-pill-cartoon" :class="isTimeUrgent ? 'hud-pill-urgent' : ''">
+        <text class="hud-text" :class="isTimeUrgent ? 'hud-text-urgent' : ''">{{ timerDisplayText }}</text>
       </view>
       <view class="tool-btn-cartoon" @click="onToggleMute">
         <text class="tool-btn-text">{{ soundMuted ? '🔇' : '🔊' }}</text>
       </view>
       <view class="tool-btn-cartoon" @click="confirmRestart">
         <text class="tool-btn-text">🔄</text>
+      </view>
+    </view>
+
+    <!-- ⚔️ PK 模式顶部双人实时完成进度条 -->
+    <view v-if="isPkMode" class="pk-progress-card">
+      <view class="pk-side">
+        <view class="pk-name-row">
+          <text class="pk-side-name">我</text>
+          <text class="pk-pct-me">{{ myPkProgress }}%</text>
+        </view>
+        <view class="pk-bar-bg">
+          <view class="pk-bar-me" :style="{ width: myPkProgress + '%' }"></view>
+        </view>
+      </view>
+      <view class="pk-vs-mini">
+        <text class="pk-vs-mini-text">VS</text>
+      </view>
+      <view class="pk-side">
+        <view class="pk-name-row">
+          <text class="pk-side-name">{{ pkOpponentName }}</text>
+          <text class="pk-pct-opp">{{ oppPkProgress }}%</text>
+        </view>
+        <view class="pk-bar-bg">
+          <view class="pk-bar-opp" :style="{ width: oppPkProgress + '%' }"></view>
+        </view>
       </view>
     </view>
 
@@ -46,13 +71,13 @@
       </view>
     </view>
 
-    <!-- 3D 卡通棋盘区域（震屏 + 中心向外3D水波纹浪峰 + 打击粒子层 + 自定义壁纸背景） -->
+    <!-- 3D 卡通棋盘区域（纯 CSS GPU 震屏 + 中心向外3D水波纹浪峰 + 零重排碎裂粒子层） -->
     <view class="board-outer">
       <view
         class="board-frame-cartoon"
+        :class="isShaking ? 'board-shaking' : ''"
         :style="{
-          backgroundColor: activeWallpaper.boardFrameBg,
-          transform: 'translate(' + shakeX + 'px, ' + shakeY + 'px)'
+          backgroundColor: activeWallpaper.boardFrameBg
         }"
       >
         <view
@@ -66,26 +91,12 @@
           @touchend="onBoardTouchEnd"
           @touchcancel="onBoardTouchEnd"
         >
-          <!-- 底层棋盘格底纹 -->
-          <view
-            v-for="slot in slotList"
-            :key="slot.key"
-            class="slot-cell"
-            :style="{
-              left: slot.left + 'px',
-              top: slot.top + 'px',
-              width: tileSize + 'px',
-              height: tileSize + 'px',
-              backgroundColor: activeWallpaper.slotBg
-            }"
-          ></view>
-
-          <!-- 3D 立体砖块层 -->
+          <!-- 3D 立体砖块层（120Hz 极速拖拽管线：拖拽时不重建数组，仅单数值 GPU translate3d 合成） -->
           <view
             v-for="tile in renderTiles"
             :key="tile.key"
             class="brick-tile-3d"
-            :class="tile.extraClass"
+            :class="[tile.extraClass, isRippling ? 'brick-ripple-anim' : '']"
             :style="{
               left: tile.left + 'px',
               top: tile.top + 'px',
@@ -95,12 +106,25 @@
               borderColor: tile.border,
               borderBottomColor: tile.borderBottom,
               opacity: tile.opacityVal,
-              transform: tile.tileTransform
+              transform: getLiveTileTransform(tile)
             }"
             @touchstart.stop="onTileTouchStart($event, tile.row, tile.col)"
           >
-            <view class="brick-gloss"></view>
-            <text class="brick-icon" :style="{ fontSize: iconFontSize + 'px' }">{{ tile.icon }}</text>
+            <image
+              v-if="tile.imgSrc.length > 0"
+              class="brick-img"
+              :src="tile.imgSrc"
+              mode="aspectFit"
+            ></image>
+            <text
+              v-else
+              class="brick-icon"
+              :style="{
+                fontSize: tile.fontSize + 'px',
+                color: tile.textColor,
+                fontWeight: tile.isMahjong ? 'bold' : 'normal'
+              }"
+            >{{ tile.icon }}</text>
           </view>
 
           <!-- 格斗打击感：冲击波光环层 -->
@@ -114,40 +138,40 @@
               width: tileSize + 'px',
               height: tileSize + 'px',
               borderColor: ring.color,
-              opacity: ring.expanded ? 0 : 0.95,
-              transform: ring.expanded ? 'scale(2.2)' : 'scale(0.45)'
+              opacity: ring.expanded ? 0 : 0.92,
+              transform: ring.expanded ? 'scale(2.1)' : 'scale(0.45)'
             }"
           ></view>
 
-          <!-- 格斗打击感：砖块碎裂成多块往下掉的重力碎片层 -->
+          <!-- 格斗打击感：砖块碎裂成多块往下掉的 GPU 重力碎片层（纯 translate3d 零重排） -->
           <view
             v-for="p in particles"
             :key="p.id"
             class="fx-shard"
             :style="{
-              left: (p.phase == 0 ? p.startX : (p.phase == 1 ? p.midX : p.endX)) + 'px',
-              top: (p.phase == 0 ? p.startY : (p.phase == 1 ? p.midY : p.endY)) + 'px',
+              left: p.startX + 'px',
+              top: p.startY + 'px',
               width: p.size + 'px',
               height: p.size + 'px',
               backgroundColor: p.color,
               borderColor: p.borderColor,
               opacity: p.phase == 2 ? 0 : 1,
-              transform: p.phase == 0 ? 'scale(1) rotate(0deg)' : (p.phase == 1 ? 'scale(1.05) rotate(' + p.midRot + 'deg)' : 'scale(0.45) rotate(' + p.endRot + 'deg)'),
-              transitionDuration: p.phase == 2 ? '360ms' : '125ms',
+              transform: p.phase == 0 ? 'translate3d(0px,0px,0px) scale(1) rotate(0deg)' : (p.phase == 1 ? 'translate3d(' + p.midDx + 'px,' + p.midDy + 'px,0px) scale(1.05) rotate(' + p.midRot + 'deg)' : 'translate3d(' + p.endDx + 'px,' + p.endDy + 'px,0px) scale(0.42) rotate(' + p.endRot + 'deg)'),
+              transitionDuration: p.phase == 2 ? '340ms' : '115ms',
               transitionTimingFunction: p.phase == 2 ? 'cubic-bezier(0.55, 0.06, 0.68, 0.19)' : 'ease-out'
             }"
           ></view>
 
-          <!-- 打击感浮字 -->
+          <!-- 打击感浮字（纯 GPU translate3d） -->
           <view
             v-for="ft in hitFloats"
             :key="ft.id"
             class="hit-float"
             :style="{
               left: ft.x + 'px',
-              top: (ft.rising ? ft.y - 36 : ft.y) + 'px',
+              top: ft.y + 'px',
               opacity: ft.rising ? 0 : 1,
-              transform: ft.rising ? 'scale(1.25)' : 'scale(0.85)'
+              transform: ft.rising ? 'translate3d(0px,-34px,0px) scale(1.2)' : 'translate3d(0px,0px,0px) scale(0.85)'
             }"
           >
             <text class="hit-float-text">{{ ft.text }}</text>
@@ -156,35 +180,35 @@
       </view>
     </view>
 
-    <!-- 底部 3D 卡通免费道具栏（绝不裁剪，带底部安全区留白） -->
+    <!-- 底部 3D 卡通道具栏（PK 模式限用 2 次不可夸夸；普通模式用完夸夸免费领） -->
     <view class="props-bar">
-      <view class="prop-btn-3d prop-blue" @click="onPropTap('undo')">
-        <view class="prop-tag-inner" :class="propsInv.undo > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
-          <text class="prop-tag-text">{{ propsInv.undo > 0 ? 'x' + propsInv.undo.toString() : '夸夸领' }}</text>
+      <view class="prop-btn-3d prop-blue" :class="(isPkMode && propsInv.undo <= 0) ? 'prop-disabled' : ''" @click="onPropTap('undo')">
+        <view class="prop-tag-inner" :class="propsInv.undo > 0 ? 'prop-tag-has' : (isPkMode ? 'prop-tag-empty' : 'prop-tag-praise')">
+          <text class="prop-tag-text">{{ getPropBadgeText(propsInv.undo) }}</text>
         </view>
         <text class="prop-emoji">↩️</text>
         <text class="prop-name">撤回</text>
       </view>
 
-      <view class="prop-btn-3d prop-gold" @click="onPropTap('hint')">
-        <view class="prop-tag-inner" :class="propsInv.hint > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
-          <text class="prop-tag-text">{{ propsInv.hint > 0 ? 'x' + propsInv.hint.toString() : '夸夸领' }}</text>
+      <view class="prop-btn-3d prop-gold" :class="(isPkMode && propsInv.hint <= 0) ? 'prop-disabled' : ''" @click="onPropTap('hint')">
+        <view class="prop-tag-inner" :class="propsInv.hint > 0 ? 'prop-tag-has' : (isPkMode ? 'prop-tag-empty' : 'prop-tag-praise')">
+          <text class="prop-tag-text">{{ getPropBadgeText(propsInv.hint) }}</text>
         </view>
         <text class="prop-emoji">💡</text>
         <text class="prop-name">提示</text>
       </view>
 
-      <view class="prop-btn-3d prop-purple" @click="onPropTap('shuffle')">
-        <view class="prop-tag-inner" :class="propsInv.shuffle > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
-          <text class="prop-tag-text">{{ propsInv.shuffle > 0 ? 'x' + propsInv.shuffle.toString() : '夸夸领' }}</text>
+      <view class="prop-btn-3d prop-purple" :class="(isPkMode && propsInv.shuffle <= 0) ? 'prop-disabled' : ''" @click="onPropTap('shuffle')">
+        <view class="prop-tag-inner" :class="propsInv.shuffle > 0 ? 'prop-tag-has' : (isPkMode ? 'prop-tag-empty' : 'prop-tag-praise')">
+          <text class="prop-tag-text">{{ getPropBadgeText(propsInv.shuffle) }}</text>
         </view>
         <text class="prop-emoji">🔀</text>
         <text class="prop-name">洗牌</text>
       </view>
 
-      <view class="prop-btn-3d prop-rose" @click="onPropTap('eliminate')">
-        <view class="prop-tag-inner" :class="propsInv.eliminate > 0 ? 'prop-tag-has' : 'prop-tag-praise'">
-          <text class="prop-tag-text">{{ propsInv.eliminate > 0 ? 'x' + propsInv.eliminate.toString() : '夸夸领' }}</text>
+      <view class="prop-btn-3d prop-rose" :class="(isPkMode && propsInv.eliminate <= 0) ? 'prop-disabled' : ''" @click="onPropTap('eliminate')">
+        <view class="prop-tag-inner" :class="propsInv.eliminate > 0 ? 'prop-tag-has' : (isPkMode ? 'prop-tag-empty' : 'prop-tag-praise')">
+          <text class="prop-tag-text">{{ getPropBadgeText(propsInv.eliminate) }}</text>
         </view>
         <text class="prop-emoji">🪄</text>
         <text class="prop-name">消一对</text>
@@ -209,14 +233,14 @@
     <view v-if="showPraiseModal" class="modal-mask" @click="closePraiseModal">
       <view class="modal-card-cartoon" @click.stop>
         <view class="modal-top-pill">
-          <text class="modal-top-pill-text">夸夸领【{{ pendingPropName }}】</text>
+          <text class="modal-top-pill-text">夸夸【{{ partnerName }}】领【{{ pendingPropName }}】</text>
         </view>
-        <text class="praise-desc">想白嫖免费道具？先真诚夸夸你对象一句吧！敷衍或复读可是不给过的哦 😉</text>
+        <text class="praise-desc">想白嫖免费道具？先真诚夸夸{{ partnerName }}一句吧！敷衍或复读可是不给过的哦 😉</text>
 
         <textarea
           class="praise-input"
           v-model="praiseInput"
-          placeholder="例如：对象天下第一帅，做的砖了个砖比原版还好玩！"
+          :placeholder="'例如：' + partnerName + '天下第一帅，超温柔超宠我，最爱你啦！'"
           :maxlength="120"
         ></textarea>
 
@@ -230,6 +254,51 @@
           <view class="modal-submit-btn-cartoon" @click="submitPraiseAndClaim">
             <text class="modal-submit-text">夸完领道具 🎁</text>
           </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ⏰ 超时失败弹窗（支持夸夸对象免费续命 +90 秒） -->
+    <view v-if="showTimeoutModal" class="modal-mask">
+      <view class="modal-card-cartoon victory-card">
+        <view class="modal-top-pill">
+          <text class="modal-top-pill-text">⏰ 时间到啦！</text>
+        </view>
+        <text class="victory-title">还差 {{ remainingCount }} 块砖就通关啦</text>
+        <text class="victory-sub-meta">别慌！夸夸{{ partnerName }}就能免费续命 +90 秒继续打 💕</text>
+
+        <view class="victory-primary-btn-cartoon" @click="onTapRevivePraise">
+          <text class="victory-primary-text">💌 夸夸{{ partnerName }}续命 +90 秒</text>
+        </view>
+        <view class="victory-secondary-btn" @click="onRestartAfterTimeout">
+          <text class="victory-secondary-text">🔄 重新挑战本关</text>
+        </view>
+      </view>
+    </view>
+
+    <!-- ⚔️ PK 胜负结算弹窗（含 2 小时手下败将惩罚通知） -->
+    <view v-if="showPkResultModal" class="modal-mask">
+      <view class="modal-card-cartoon victory-card">
+        <view class="modal-top-pill">
+          <text class="modal-top-pill-text">{{ pkDidIWin ? '🏆 PK 大获全胜！' : '😈 PK 惜败受罚啦！' }}</text>
+        </view>
+        <text class="victory-title">{{ pkDidIWin ? '你抢先清屏击败了好友！' : (pkWinnerName + ' 抢先一步通关了！') }}</text>
+        <text class="victory-sub-meta">你的进度 {{ myPkProgress }}% · 对手进度 {{ oppPkProgress }}% · 用时 {{ timeText }}</text>
+
+        <view class="reward-box-3d" v-if="pkDidIWin">
+          <text class="reward-box-title">🎉 胜利者荣耀特权已生效：</text>
+          <text class="reward-box-line">好友【{{ pkOpponentName }}】的昵称已被强制加上「({{ myBaseNickname }}的手下败将)」，持续 2 小时不可删除！</text>
+        </view>
+        <view class="pk-penalty-box" v-else>
+          <text class="pk-penalty-title">😈 败者惩罚已生效（2小时不可删除）：</text>
+          <text class="pk-penalty-line">你的昵称已被强制改为：{{ myBaseNickname }}({{ pkWinnerName }}的手下败将)，2 小时后自动恢复！</text>
+        </view>
+
+        <view class="victory-primary-btn-cartoon" @click="goPkLobby">
+          <text class="victory-primary-text">⚔️ 再开一局 PK</text>
+        </view>
+        <view class="victory-secondary-btn" @click="goBack">
+          <text class="victory-secondary-text">返回首页</text>
         </view>
       </view>
     </view>
@@ -252,7 +321,7 @@
           </view>
           <text class="deed-cert-no">{{ earnedDeed.certNo }}</text>
           <view class="deed-divider"></view>
-          <text class="deed-line">权 利 人：周宝（及永远宠她的对象）</text>
+          <text class="deed-line">权 利 人：{{ playerNickname }}（及永远宠她的{{ partnerName }}）</text>
           <text class="deed-line">房产坐落：{{ earnedDeed.fullAddress }}</text>
           <text class="deed-line">户型面积：{{ earnedDeed.layout }}</text>
           <view class="deed-bottom-row">
@@ -269,7 +338,7 @@
         </view>
 
         <view class="love-note-box">
-          <text class="love-note-label">💌 对象留的通关夸奖：</text>
+          <text class="love-note-label">💌 {{ partnerName }}留的通关夸奖：</text>
           <text class="love-note-text">{{ victoryLoveNote }}</text>
         </view>
 
@@ -298,7 +367,7 @@ import {
   cloneGrid,
   countRemainingTiles,
   canDirectMatch,
-  findAdjacentIdenticalNeighbor,
+  findAllAdjacentIdenticalNeighbors,
   findDirectMatchInDirection,
   buildPushPlan,
   computePushVisualOffsets,
@@ -346,6 +415,13 @@ import {
   toggleSoundMute,
   playSfx
 } from '../../utils/sound.uts'
+import {
+  getOrCreateUserId,
+  getUserNickname,
+  getDisplayNickname,
+  getPartnerName,
+  applyPkLoserPenalty
+} from '../../utils/user-identity.uts'
 
 type SlotItem = {
   key : string
@@ -360,9 +436,13 @@ type RenderTile = {
   left : number
   top : number
   icon : string
+  imgSrc : string
   bg : string
   border : string
   borderBottom : string
+  textColor : string
+  fontSize : number
+  isMahjong : boolean
   extraClass : string
   opacityVal : number
   tileTransform : string
@@ -385,10 +465,10 @@ type FxParticle = {
   id : number
   startX : number
   startY : number
-  midX : number
-  midY : number
-  endX : number
-  endY : number
+  midDx : number
+  midDy : number
+  endDx : number
+  endDy : number
   midRot : number
   endRot : number
   size : number
@@ -414,7 +494,21 @@ const mode = ref<string>('free')
 const level = ref<number>(1)
 const levelConfig = ref<LevelConfig>(getLevelConfig('free', 1))
 const soundMuted = ref<boolean>(isSoundMuted())
+const myUserId = ref<string>(getOrCreateUserId())
+const myBaseNickname = ref<string>(getUserNickname())
+const playerNickname = ref<string>(getDisplayNickname())
+const partnerName = ref<string>(getPartnerName())
 const showLoadingOverlay = ref<boolean>(true)
+
+// ⚔️ PK 模式专属状态
+const isPkMode = computed<boolean>(() : boolean => mode.value == 'pk')
+const pkRoomCode = ref<string>('')
+const pkOpponentName = ref<string>('好友')
+const oppPkProgress = ref<number>(0)
+const showPkResultModal = ref<boolean>(false)
+const pkDidIWin = ref<boolean>(false)
+const pkWinnerName = ref<string>('')
+let pkPollTimerId : number = 0
 
 const collectionState = ref(loadCollectionState())
 const activeBoardBricks = computed<BrickStyleItem[]>(() : BrickStyleItem[] => getActiveBoardBricks(collectionState.value))
@@ -437,6 +531,8 @@ const hintBanner = ref<string>('')
 
 const steps = ref<number>(0)
 const elapsedSec = ref<number>(0)
+const extraTimeSec = ref<number>(0)
+const showTimeoutModal = ref<boolean>(false)
 const comboCount = ref<number>(0)
 const lastMatchAt = ref<number>(0)
 const comboBanner = ref<string>('')
@@ -444,16 +540,18 @@ const isCleared = ref<boolean>(false)
 
 // 中心向外 3D 水波纹浪峰进场状态
 const rippleWaveStep = ref<number>(-2)
+const isRippling = ref<boolean>(false)
 let rippleTimerId : number = 0
 let loadingTimerId : number = 0
 
-// 格斗打击感：震屏 & 粒子 & 冲击波 & 浮字
-const shakeX = ref<number>(0)
-const shakeY = ref<number>(0)
+// 格斗打击感：纯 CSS 震屏 & GPU 碎片 & 冲击波 & 浮字
+const isShaking = ref<boolean>(false)
+let shakeTimerId : number = 0
 const burstRings = ref<BurstRing[]>([])
 const particles = ref<FxParticle[]>([])
 const hitFloats = ref<HitFloat[]>([])
 let fxSeed : number = 1
+let lastTouchMoveAt : number = 0
 
 // 道具库存
 const propsInv = ref<PropInventory>(loadProps())
@@ -480,7 +578,7 @@ const wobbleTypeId = ref<number>(0)
 const wobbleAngle = ref<number>(0)
 let wobbleTimerId : number = 0
 
-// 拖拽状态
+// 120Hz 极速拖拽状态（只记录连续被推区间 + 单一像素偏移 dragPx，零 Map / 零数组重建）
 const isDragging = ref<boolean>(false)
 const dragStartRow = ref<number>(-1)
 const dragStartCol = ref<number>(-1)
@@ -491,13 +589,39 @@ const dragLastDy = ref<number>(0)
 const dragLocked = ref<boolean>(false)
 const activePlan = ref<PushPlan | null>(null)
 const dragOffsetCells = ref<number>(0)
-const dragVisualMap = ref<Map<string, DragDelta>>(new Map<string, DragDelta>())
+const dragDirR = ref<number>(0)
+const dragDirC = ref<number>(0)
+const dragMinR = ref<number>(-1)
+const dragMaxR = ref<number>(-1)
+const dragMinC = ref<number>(-1)
+const dragMaxC = ref<number>(-1)
+const dragPx = ref<number>(0)
 
 let timerId : number = 0
 let comboTimerId : number = 0
 
 const remainingCount = computed<number>(() : number => countRemainingTiles(grid.value))
+const myPkProgress = computed<number>(() : number => {
+  const total = levelConfig.value.rows * levelConfig.value.cols
+  if (total <= 0) return 0
+  return Math.max(0, Math.min(100, Math.round(((total - remainingCount.value) / total) * 100)))
+})
 const timeText = computed<string>(() : string => formatDuration(elapsedSec.value))
+const remainTimeSec = computed<number>(() : number => {
+  if (levelConfig.value.timeLimitSec <= 0) {
+    return -1
+  }
+  return Math.max(0, levelConfig.value.timeLimitSec + extraTimeSec.value - elapsedSec.value)
+})
+const isTimeUrgent = computed<boolean>(() : boolean => {
+  return remainTimeSec.value >= 0 && remainTimeSec.value <= 30
+})
+const timerDisplayText = computed<string>(() : string => {
+  if (remainTimeSec.value >= 0) {
+    return `⏳ ${formatDuration(remainTimeSec.value)}`
+  }
+  return `⏱ ${timeText.value}`
+})
 const pendingPropName = computed<string>(() : string => getPropDisplayName(pendingPropKey.value))
 
 const nextDeedPreview = computed<string>(() : string => {
@@ -546,7 +670,6 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
   const boardBricks = activeBoardBricks.value
   const sel = selectedPos.value
   const h = hintMove.value
-  const vMap = dragVisualMap.value
   const wobType = wobbleTypeId.value
   const wobDeg = wobbleAngle.value
 
@@ -557,57 +680,56 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
         continue
       }
       const visual = boardBricks[(typeId - 1) % boardBricks.length]
-      let dx = 0
-      let dy = 0
-      const delta = vMap.get(`${r}_${c}`)
-      if (delta != null) {
-        dx = delta.dx
-        dy = delta.dy
-      }
 
       const dist = Math.sqrt((r - centerR) * (r - centerR) + (c - centerC) * (c - centerC))
       const ringIdx = Math.floor(dist * 1.1)
 
       let extraClass = ''
       let opacityVal = 1
-      let tileTransform = 'scale(1) translateY(0px)'
+      let tileTransform = 'translate3d(0px,0px,0px) scale(1)'
 
       if (wave < ringIdx) {
         opacityVal = 0
-        tileTransform = 'scale(0.12) translateY(20px)'
+        tileTransform = 'translate3d(0px,20px,0px) scale(0.12)'
       } else if (wave == ringIdx) {
         opacityVal = 1
         extraClass = 'brick-wave-crest'
-        tileTransform = 'scale(1.22) translateY(-10px)'
+        tileTransform = 'translate3d(0px,-10px,0px) scale(1.22)'
       } else {
         if (wobType > 0 && typeId == wobType) {
           extraClass = 'brick-wobble'
-          tileTransform = `scale(1.1) rotate(${wobDeg}deg)`
+          tileTransform = `translate3d(0px,0px,0px) rotate(${wobDeg}deg)`
         } else if (sel != null && sel.row == r && sel.col == c) {
           extraClass = 'brick-selected'
-          tileTransform = 'scale(1.08) translateY(-3px)'
+          tileTransform = 'translate3d(0px,0px,0px) scale(1)'
         } else if (
           h != null &&
           ((h.from.row == r && h.from.col == c) || (h.to.row == r && h.to.col == c))
         ) {
           extraClass = 'brick-hint'
-          tileTransform = 'scale(1.06) translateY(-2px)'
-        } else if (dx != 0 || dy != 0) {
-          extraClass = 'brick-dragging'
-          tileTransform = 'scale(1.04) translateY(-2px)'
+          tileTransform = 'translate3d(0px,-2px,0px) scale(1.06)'
         }
       }
+
+      const isMj = visual.id.startsWith('m')
+      const tileFontSize = isMj
+        ? Math.max(12, Math.floor(tileSize.value * (visual.icon.length >= 2 ? 0.44 : 0.56)))
+        : iconFontSize.value
 
       list.push({
         key: `t_${r}_${c}`,
         row: r,
         col: c,
-        left: c * step + gap + dx,
-        top: r * step + gap + dy,
+        left: c * step + gap,
+        top: r * step + gap,
         icon: visual.icon,
+        imgSrc: isMj ? `/static/mahjong/${visual.id}.png` : '',
         bg: visual.bg,
         border: '#1A1A1A',
-        borderBottom: visual.border,
+        borderBottom: isMj ? '#15803D' : visual.border,
+        textColor: isMj ? visual.border : '#1A1A1A',
+        fontSize: tileFontSize,
+        isMahjong: isMj,
         extraClass: extraClass,
         opacityVal: opacityVal,
         tileTransform: tileTransform
@@ -622,14 +744,107 @@ function computeBoardMetrics() : void {
     const info = uni.getWindowInfo()
     statusBarHeight.value = info.statusBarHeight > 0 ? info.statusBarHeight + 4 : 26
     const availW = info.windowWidth - 14
-    const availH = info.windowHeight - statusBarHeight.value - 208
+    const extraPkH = mode.value == 'pk' ? 48 : 0
+    const availH = info.windowHeight - statusBarHeight.value - 208 - extraPkH
     const maxStepByW = Math.floor((availW - tileGap.value) / levelConfig.value.cols)
     const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows)
     const best = Math.min(maxStepByW, maxStepByH, 44)
-    cellStep.value = Math.max(26, best)
+    cellStep.value = Math.max(24, best)
   } catch (e) {
-    cellStep.value = 36
+    cellStep.value = 34
   }
+}
+
+function getPropBadgeText(count : number) : string {
+  if (isPkMode.value) {
+    return count > 0 ? `剩 ${count} 次` : '已用完'
+  }
+  return count > 0 ? `x${count}` : '夸夸领'
+}
+
+function stopPkPolling() : void {
+  if (pkPollTimerId != 0) {
+    clearInterval(pkPollTimerId)
+    pkPollTimerId = 0
+  }
+}
+
+function applyPkRoomUpdate(data : UTSJSONObject) : void {
+  const hostObj = data.getJSON('host')
+  const guestObj = data.getJSON('guest')
+  if (hostObj != null && guestObj != null) {
+    const hUid = hostObj.getString('userId') ?? ''
+    if (hUid == myUserId.value) {
+      pkOpponentName.value = guestObj.getString('nickname') ?? pkOpponentName.value
+      oppPkProgress.value = guestObj.getNumber('progress') ?? oppPkProgress.value
+    } else {
+      pkOpponentName.value = hostObj.getString('nickname') ?? pkOpponentName.value
+      oppPkProgress.value = hostObj.getNumber('progress') ?? oppPkProgress.value
+    }
+  }
+
+  const status = data.getString('status') ?? ''
+  if (status == 'finished' && !showPkResultModal.value) {
+    const winUid = data.getString('winnerUserId') ?? ''
+    const winName = data.getString('winnerNickname') ?? pkOpponentName.value
+    isCleared.value = true
+    stopTimer()
+    stopPkPolling()
+    pkWinnerName.value = winName
+    pkDidIWin.value = (winUid == myUserId.value)
+    if (pkDidIWin.value) {
+      playSfx('win')
+    } else {
+      playSfx('bounce')
+      applyPkLoserPenalty(winName)
+      playerNickname.value = getDisplayNickname()
+    }
+    showPkResultModal.value = true
+  }
+}
+
+async function pushPkProgressNow() : Promise<void> {
+  if (!isPkMode.value || pkRoomCode.value.length == 0 || showPkResultModal.value) {
+    return
+  }
+  try {
+    const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+    const res = await cloudObj.syncPkProgress({
+      roomCode: pkRoomCode.value,
+      userId: myUserId.value,
+      remaining: remainingCount.value,
+      totalTiles: levelConfig.value.rows * levelConfig.value.cols
+    }) as UTSJSONObject
+    if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+      const data = res.getJSON('data')
+      if (data != null) {
+        applyPkRoomUpdate(data)
+      }
+    }
+  } catch (e) {
+    // ignore transient network errors
+  }
+}
+
+function startPkPolling() : void {
+  stopPkPolling()
+  pkPollTimerId = setInterval(async () => {
+    if (!isPkMode.value || pkRoomCode.value.length == 0 || showPkResultModal.value) {
+      return
+    }
+    try {
+      const cloudObj = uniCloud.importObject('zhoubao-game', { customUI: true })
+      const res = await cloudObj.getPkRoom({ roomCode: pkRoomCode.value }) as UTSJSONObject
+      if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
+        const data = res.getJSON('data')
+        if (data != null) {
+          applyPkRoomUpdate(data)
+        }
+      }
+    } catch (e) {
+      // ignore
+    }
+  }, 1800)
 }
 
 function stopWobbleTimer() : void {
@@ -681,10 +896,30 @@ function stopRippleTimer() : void {
 }
 
 /**
+ * 120Hz 实时 transform 计算（仅连续被推区间内的砖块叠加 GPU translate3d，其余零开销）
+ */
+function getLiveTileTransform(tile : RenderTile) : string {
+  const px = dragPx.value
+  if (
+    px != 0 &&
+    tile.row >= dragMinR.value &&
+    tile.row <= dragMaxR.value &&
+    tile.col >= dragMinC.value &&
+    tile.col <= dragMaxC.value
+  ) {
+    const dx = px * dragDirC.value
+    const dy = px * dragDirR.value
+    return `translate3d(${dx}px,${dy}px,0px) scale(1.04)`
+  }
+  return tile.tileTransform
+}
+
+/**
  * 中心向四周 3D 水波纹浪峰铺开动画（带浪峰隆起与回落）
  */
 function playCenterRippleIntro() : void {
   stopRippleTimer()
+  isRippling.value = true
   rippleWaveStep.value = -2
   const rows = levelConfig.value.rows
   const cols = levelConfig.value.cols
@@ -697,34 +932,30 @@ function playCenterRippleIntro() : void {
       rippleWaveStep.value += 1
       if (rippleWaveStep.value >= maxRing) {
         stopRippleTimer()
+        setTimeout(() => {
+          isRippling.value = false
+        }, 200)
       }
-    }, 78)
-  }, 120)
+    }, 68)
+  }, 100)
 }
 
 function triggerScreenShake(intense : boolean) : void {
-  const amp = intense ? 5 : 3
-  shakeX.value = amp
-  shakeY.value = -amp + 1
-  setTimeout(() => {
-    shakeX.value = -amp
-    shakeY.value = amp - 1
-  }, 40)
-  setTimeout(() => {
-    shakeX.value = Math.floor(amp / 2)
-    shakeY.value = 0
-  }, 85)
-  setTimeout(() => {
-    shakeX.value = 0
-    shakeY.value = 0
-  }, 130)
+  if (shakeTimerId != 0) {
+    clearTimeout(shakeTimerId)
+  }
+  isShaking.value = true
+  shakeTimerId = setTimeout(() => {
+    isShaking.value = false
+    shakeTimerId = 0
+  }, intense ? 170 : 120)
 }
 
 function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : number) : void {
   const step = cellStep.value
   const gap = tileGap.value
   const tSize = tileSize.value
-  const sub = Math.max(7, Math.floor(tSize / 3))
+  const sub = Math.max(8, Math.floor(tSize / 2.6))
 
   const boardBricks = activeBoardBricks.value
   const brickStyle = matchedTypeId > 0
@@ -734,6 +965,15 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
   const coords : Pos[] = [p1, p2]
   const newRings : BurstRing[] = []
   const newParticles : FxParticle[] = []
+
+  // 精简为每块砖裂成 5 块大颗粒实体碎片（纯 GPU translate3d，零重排且视觉饱满）
+  const shardOffsets : number[][] = [
+    [0, 0, -18, -18, -36, 98, -45, -190],
+    [1, 0, 18, -20, 38, 95, 45, 200],
+    [0, 1, -16, -10, -32, 125, -60, -230],
+    [1, 1, 16, -10, 32, 128, 60, 220],
+    [0, 0, 0, -26, 4, 112, 30, 160]
+  ]
 
   for (let i = 0; i < coords.length; i++) {
     const pos = coords[i]
@@ -748,32 +988,26 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
       expanded: false
     })
 
-    // 每块砖碎裂成 3×3 共 9 块带原色与黑边的实体碎片，先微弹起再受重力向下坠落！
-    for (let sr = 0; sr < 3; sr++) {
-      for (let sc = 0; sc < 3; sc++) {
-        const sx = left + sc * sub
-        const sy = top + sr * sub
-        const dirX = (sc - 1) * 16 + ((sr % 2 == 0) ? -5 : 5)
-        const popY = -12 - (2 - sr) * 7 - ((sc == 1) ? 6 : 0)
-        const fallY = 92 + sr * 22 + ((sc * 17 + i * 13) % 36)
-        const rotSign = (sc - 1 >= 0) ? 1 : -1
-        const isSpark = (sr == 1 && sc == 1)
-        newParticles.push({
-          id: fxSeed++,
-          startX: sx,
-          startY: sy,
-          midX: sx + dirX,
-          midY: sy + popY,
-          endX: sx + dirX * 2.1,
-          endY: sy + fallY,
-          midRot: rotSign * (30 + sr * 18),
-          endRot: rotSign * (160 + (sr + sc) * 45),
-          size: isSpark ? sub + 1 : sub,
-          color: isSpark ? '#FFD166' : brickStyle.bg,
-          borderColor: isSpark ? '#D97706' : '#1A1A1A',
-          phase: 0
-        })
-      }
+    for (let s = 0; s < shardOffsets.length; s++) {
+      const cfg = shardOffsets[s]
+      const isSpark = (s == 4)
+      const sx = left + (isSpark ? Math.floor(tSize * 0.35) : cfg[0] * sub + 2)
+      const sy = top + (isSpark ? Math.floor(tSize * 0.35) : cfg[1] * sub + 2)
+      newParticles.push({
+        id: fxSeed++,
+        startX: sx,
+        startY: sy,
+        midDx: cfg[2],
+        midDy: cfg[3],
+        endDx: cfg[4],
+        endDy: cfg[5],
+        midRot: cfg[6],
+        endRot: cfg[7],
+        size: isSpark ? sub - 2 : sub,
+        color: isSpark ? '#FFD166' : brickStyle.bg,
+        borderColor: isSpark ? '#D97706' : '#1A1A1A',
+        phase: 0
+      })
     }
   }
 
@@ -791,9 +1025,14 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
     rising: false
   }
 
-  burstRings.value = burstRings.value.concat(newRings)
-  particles.value = particles.value.concat(newParticles)
-  hitFloats.value = hitFloats.value.concat([newFloat])
+  // 控制同屏最大特效节点数量，连续爆消绝不掉帧
+  const keptRings = burstRings.value.length > 4 ? burstRings.value.slice(burstRings.value.length - 4) : burstRings.value
+  const keptParticles = particles.value.length > 10 ? particles.value.slice(particles.value.length - 10) : particles.value
+  const keptFloats = hitFloats.value.length > 2 ? hitFloats.value.slice(hitFloats.value.length - 2) : hitFloats.value
+
+  burstRings.value = keptRings.concat(newRings)
+  particles.value = keptParticles.concat(newParticles)
+  hitFloats.value = keptFloats.concat([newFloat])
 
   const rIds = new Set<number>()
   for (let i = 0; i < newRings.length; i++) rIds.add(newRings[i].id)
@@ -814,10 +1053,10 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
           id: item.id,
           startX: item.startX,
           startY: item.startY,
-          midX: item.midX,
-          midY: item.midY,
-          endX: item.endX,
-          endY: item.endY,
+          midDx: item.midDx,
+          midDy: item.midDy,
+          endDx: item.endDx,
+          endDy: item.endDy,
           midRot: item.midRot,
           endRot: item.endRot,
           size: item.size,
@@ -836,7 +1075,7 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
     })
   }, 20)
 
-  // 第 2 阶段（145ms）：受重力加速往下坠落并旋转消散
+  // 第 2 阶段（135ms）：受重力加速往下坠落并旋转消散
   setTimeout(() => {
     particles.value = particles.value.map((item : FxParticle) : FxParticle => {
       if (pIds.has(item.id)) {
@@ -844,10 +1083,10 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
           id: item.id,
           startX: item.startX,
           startY: item.startY,
-          midX: item.midX,
-          midY: item.midY,
-          endX: item.endX,
-          endY: item.endY,
+          midDx: item.midDx,
+          midDy: item.midDy,
+          endDx: item.endDx,
+          endDy: item.endDy,
           midRot: item.midRot,
           endRot: item.endRot,
           size: item.size,
@@ -858,14 +1097,14 @@ function spawnMatchImpactFx(p1 : Pos, p2 : Pos, combo : number, matchedTypeId : 
       }
       return item
     })
-  }, 145)
+  }, 135)
 
   // 动画结束后清理节点
   setTimeout(() => {
     burstRings.value = burstRings.value.filter((item : BurstRing) : boolean => !rIds.has(item.id))
     particles.value = particles.value.filter((item : FxParticle) : boolean => !pIds.has(item.id))
     hitFloats.value = hitFloats.value.filter((item : HitFloat) : boolean => item.id != floatId)
-  }, 540)
+  }, 500)
 }
 
 function stopTimer() : void {
@@ -879,13 +1118,23 @@ function startTimer(initialSec : number) : void {
   stopTimer()
   elapsedSec.value = initialSec
   timerId = setInterval(() => {
-    if (!isCleared.value && !showPraiseModal.value && !showLoadingOverlay.value) {
+    if (!isCleared.value && !showPraiseModal.value && !showLoadingOverlay.value && !showTimeoutModal.value) {
       elapsedSec.value += 1
+      if (levelConfig.value.timeLimitSec > 0) {
+        const leftSec = levelConfig.value.timeLimitSec + extraTimeSec.value - elapsedSec.value
+        if (leftSec <= 0) {
+          showTimeoutModal.value = true
+          playSfx('bounce')
+        }
+      }
     }
   }, 1000)
 }
 
 function persistCurrentProgress() : void {
+  if (isPkMode.value) {
+    return
+  }
   if (isCleared.value || countRemainingTiles(grid.value) == 0) {
     clearGameProgress()
     return
@@ -917,10 +1166,22 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
   hintMove.value = null
   hintBanner.value = ''
   steps.value = 0
+  extraTimeSec.value = 0
+  showTimeoutModal.value = false
   comboCount.value = 0
   comboBanner.value = ''
   isCleared.value = false
   showVictoryModal.value = false
+  showPkResultModal.value = false
+  if (targetMode == 'pk') {
+    // PK 模式开局所有道具免费赠送 2 次，用完即止，不可夸夸续领
+    propsInv.value = { undo: 2, hint: 2, shuffle: 2, eliminate: 2 }
+    oppPkProgress.value = 0
+    startPkPolling()
+  } else {
+    propsInv.value = loadProps()
+    stopPkPolling()
+  }
   burstRings.value = []
   particles.value = []
   hitFloats.value = []
@@ -965,6 +1226,16 @@ function restoreSavedLevel() : boolean {
   comboBanner.value = ''
   isCleared.value = false
   showVictoryModal.value = false
+  showPkResultModal.value = false
+  if (targetMode == 'pk') {
+    // PK 模式开局所有道具免费赠送 2 次，用完即止，不可夸夸续领
+    propsInv.value = { undo: 2, hint: 2, shuffle: 2, eliminate: 2 }
+    oppPkProgress.value = 0
+    startPkPolling()
+  } else {
+    propsInv.value = loadProps()
+    stopPkPolling()
+  }
   resetDragState()
   rippleWaveStep.value = -2
   startTimer(saved.elapsedSec)
@@ -987,7 +1258,13 @@ function resetDragState() : void {
   dragLocked.value = false
   activePlan.value = null
   dragOffsetCells.value = 0
-  dragVisualMap.value = new Map<string, DragDelta>()
+  dragDirR.value = 0
+  dragDirC.value = 0
+  dragMinR.value = -1
+  dragMaxR.value = -1
+  dragMinC.value = -1
+  dragMaxC.value = -1
+  dragPx.value = 0
 }
 
 function pushUndoSnapshot() : void {
@@ -1034,7 +1311,15 @@ function checkPostMoveState() : void {
   selectedPos.value = null
 
   const left = countRemainingTiles(grid.value)
+  if (isPkMode.value) {
+    pushPkProgressNow()
+  }
   if (left == 0) {
+    if (isPkMode.value) {
+      isCleared.value = true
+      stopTimer()
+      return
+    }
     clearGameProgress()
     handleVictory()
     return
@@ -1042,14 +1327,18 @@ function checkPostMoveState() : void {
 
   persistCurrentProgress()
 
-  const nextMove = findAvailableMove(grid.value)
-  if (nextMove == null) {
-    uni.showToast({
-      title: '陷入死局啦，快用【洗牌】或【消一对】破局！',
-      icon: 'none',
-      duration: 2400
-    })
-  }
+  // 延迟 140ms 做死局扫描，优先让消除动画首帧满帧渲染
+  setTimeout(() => {
+    if (isCleared.value) return
+    const nextMove = findAvailableMove(grid.value)
+    if (nextMove == null) {
+      uni.showToast({
+        title: '陷入死局啦，快用【洗牌】或【消一对】破局！',
+        icon: 'none',
+        duration: 2400
+      })
+    }
+  }, 140)
 }
 
 async function handleVictory() : Promise<void> {
@@ -1072,7 +1361,7 @@ async function handleVictory() : Promise<void> {
 }
 
 function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
-  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value) {
+  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value) {
     return
   }
   if (e.touches.length == 0) {
@@ -1089,13 +1378,20 @@ function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
   dragLocked.value = false
   activePlan.value = null
   dragOffsetCells.value = 0
-  dragVisualMap.value = new Map<string, DragDelta>()
+  dragPx.value = 0
 }
 
 function onBoardTouchMove(e : TouchEvent) : void {
   if (!isDragging.value || e.touches.length == 0) {
     return
   }
+  // 8ms 节流精准对齐 120Hz 高刷屏帧预算（8.33ms），极速跟手不丢帧
+  const now = Date.now()
+  if (dragLocked.value && (now - lastTouchMoveAt) < 8) {
+    return
+  }
+  lastTouchMoveAt = now
+
   const t = e.touches[0]
   const dx = t.clientX - dragStartX.value
   const dy = t.clientY - dragStartY.value
@@ -1105,7 +1401,7 @@ function onBoardTouchMove(e : TouchEvent) : void {
   const absY = Math.abs(dy)
 
   if (!dragLocked.value) {
-    if (absX < 10 && absY < 10) {
+    if (absX < 8 && absY < 8) {
       return
     }
     let dr = 0
@@ -1116,7 +1412,19 @@ function onBoardTouchMove(e : TouchEvent) : void {
       dr = dy > 0 ? 1 : -1
     }
     dragLocked.value = true
-    activePlan.value = buildPushPlan(grid.value, dragStartRow.value, dragStartCol.value, dr, dc)
+    const plan = buildPushPlan(grid.value, dragStartRow.value, dragStartCol.value, dr, dc)
+    activePlan.value = plan
+    dragDirR.value = dr
+    dragDirC.value = dc
+
+    if (plan.tileIndices.length > 0) {
+      const firstPos = plan.rayPositions[0]
+      const lastPos = plan.rayPositions[plan.tileIndices[plan.tileIndices.length - 1]]
+      dragMinR.value = Math.min(firstPos.row, lastPos.row)
+      dragMaxR.value = Math.max(firstPos.row, lastPos.row)
+      dragMinC.value = Math.min(firstPos.col, lastPos.col)
+      dragMaxC.value = Math.max(firstPos.col, lastPos.col)
+    }
   }
 
   const plan = activePlan.value
@@ -1124,36 +1432,32 @@ function onBoardTouchMove(e : TouchEvent) : void {
     return
   }
 
-  // 当该方向没有空位但紧邻/直连就是同图案砖块时，给一个轻盈的 6px 碰撞反馈位移！
+  // 无空位但紧邻/直连同图案砖块：给单块砖轻盈 8px 碰撞提示位移
   if (plan.maxSteps <= 0) {
     dragOffsetCells.value = 0
     const directPartner = findDirectMatchInDirection(grid.value, dragStartRow.value, dragStartCol.value, plan.dr, plan.dc)
-    const nextMap = new Map<string, DragDelta>()
     if (directPartner != null) {
-      const nudge = Math.min(8, Math.max(0, plan.dr != 0 ? (dy * plan.dr) : (dx * plan.dc)) * 0.35)
-      nextMap.set(`${dragStartRow.value}_${dragStartCol.value}`, {
-        dx: nudge * plan.dc,
-        dy: nudge * plan.dr
-      })
+      dragMinR.value = dragStartRow.value
+      dragMaxR.value = dragStartRow.value
+      dragMinC.value = dragStartCol.value
+      dragMaxC.value = dragStartCol.value
+      const nudge = Math.round(Math.min(8, Math.max(0, plan.dr != 0 ? (dy * plan.dr) : (dx * plan.dc)) * 0.35))
+      if (nudge != dragPx.value) {
+        dragPx.value = nudge
+      }
+    } else if (dragPx.value != 0) {
+      dragPx.value = 0
     }
-    dragVisualMap.value = nextMap
     return
   }
 
   const rawPx = plan.dr != 0 ? (dy * plan.dr) : (dx * plan.dc)
-  const offsetCells = Math.max(0, Math.min(plan.maxSteps, rawPx / cellStep.value))
-  dragOffsetCells.value = offsetCells
-
-  const offsets = computePushVisualOffsets(plan, offsetCells)
-  const nextMap = new Map<string, DragDelta>()
-  for (let i = 0; i < offsets.length; i++) {
-    const item = offsets[i]
-    nextMap.set(`${item.row}_${item.col}`, {
-      dx: item.deltaCells * plan.dc * cellStep.value,
-      dy: item.deltaCells * plan.dr * cellStep.value
-    })
+  const maxPx = plan.maxSteps * cellStep.value
+  const clampedPx = Math.round(Math.max(0, Math.min(maxPx, rawPx)))
+  dragOffsetCells.value = clampedPx / cellStep.value
+  if (clampedPx != dragPx.value) {
+    dragPx.value = clampedPx
   }
-  dragVisualMap.value = nextMap
 }
 
 function handleTapTile(r : number, c : number) : void {
@@ -1162,13 +1466,13 @@ function handleTapTile(r : number, c : number) : void {
   }
 
   const clickedType = grid.value[r][c]
-  const now = Date.now()
-  const isDoubleTap = (lastTapRow.value == r && lastTapCol.value == c && (now - lastTapAt.value) <= 360)
 
-  // 1. 若已选中另一块且满足同行/同列直连消除 -> 立即消除
+  // 1. 若已选中另一块且满足同行/同列无遮挡直连（含多相邻自选配对） -> 立即消除
   const sel = selectedPos.value
   if (sel != null && (sel.row != r || sel.col != c) && canDirectMatch(grid.value, sel.row, sel.col, r, c)) {
-    lastTapAt.value = 0
+    stopWobbleTimer()
+    wobbleTypeId.value = 0
+    wobbleAngle.value = 0
     pushUndoSnapshot()
     const next = cloneGrid(grid.value)
     next[sel.row][sel.col] = 0
@@ -1180,42 +1484,26 @@ function handleTapTile(r : number, c : number) : void {
     return
   }
 
-  // 2. 相邻有同款砖块 -> 单击直接秒消！
-  const adj = findAdjacentIdenticalNeighbor(grid.value, r, c)
-  if (adj != null) {
-    lastTapAt.value = 0
+  // 2. 检查上下左右紧邻同款：仅当唯一 1 个相邻同款时单击直接秒消
+  const adjs = findAllAdjacentIdenticalNeighbors(grid.value, r, c)
+  if (adjs.length == 1) {
+    stopWobbleTimer()
+    wobbleTypeId.value = 0
+    wobbleAngle.value = 0
     pushUndoSnapshot()
     const next = cloneGrid(grid.value)
     next[r][c] = 0
-    next[adj.row][adj.col] = 0
+    next[adjs[0].row][adjs[0].col] = 0
     grid.value = next
     steps.value += 1
-    triggerMatchEffects({ row: r, col: c }, adj, clickedType)
+    triggerMatchEffects({ row: r, col: c }, adjs[0], clickedType)
     checkPostMoveState()
     return
   }
 
-  // 3. 非相邻砖块双击 -> 震动 + 全盘所有同款砖块左右摇摆高亮！
-  if (isDoubleTap) {
-    lastTapAt.value = 0
-    lastTapRow.value = -1
-    lastTapCol.value = -1
-    selectedPos.value = null
-    triggerSameTypeWobble(clickedType)
-    return
-  }
-
-  lastTapRow.value = r
-  lastTapCol.value = c
-  lastTapAt.value = now
-
-  if (sel != null && sel.row == r && sel.col == c) {
-    playSfx('tap')
-    selectedPos.value = null
-  } else {
-    playSfx('tap')
-    selectedPos.value = { row: r, col: c }
-  }
+  // 3. 其余情况（非相邻，或有多个相邻同款待自选）：单击直接选中 + 震动并左右摇摆提示全盘同款！
+  selectedPos.value = { row: r, col: c }
+  triggerSameTypeWobble(clickedType)
 }
 
 function onBoardTouchEnd() : void {
@@ -1278,11 +1566,6 @@ function onBoardTouchEnd() : void {
 
   if (moveSteps >= 1) {
     playSfx('bounce')
-    uni.showToast({
-      title: '滑过去没对齐相同砖块，弹回原位啦~',
-      icon: 'none',
-      duration: 950
-    })
   }
 }
 
@@ -1308,11 +1591,13 @@ function changePropCount(key : string, delta : number) : void {
   if (key == 'shuffle') next.shuffle = Math.max(0, next.shuffle + delta)
   if (key == 'eliminate') next.eliminate = Math.max(0, next.eliminate + delta)
   propsInv.value = next
-  saveProps(next)
+  if (!isPkMode.value) {
+    saveProps(next)
+  }
 }
 
 function onPropTap(key : string) : void {
-  if (isCleared.value) {
+  if (isCleared.value || showPkResultModal.value) {
     return
   }
   if (key == 'undo' && undoStack.value.length == 0) {
@@ -1322,6 +1607,13 @@ function onPropTap(key : string) : void {
 
   if (getPropCount(key) > 0) {
     executeProp(key)
+  } else if (isPkMode.value) {
+    playSfx('bounce')
+    uni.showToast({
+      title: '⚔️ PK模式道具仅限 2 次，用完即止不可夸夸续领！',
+      icon: 'none',
+      duration: 1800
+    })
   } else {
     playSfx('tap')
     pendingPropKey.value = key
@@ -1332,14 +1624,35 @@ function onPropTap(key : string) : void {
 }
 
 function closePraiseModal() : void {
+  const wasRevive = pendingPropKey.value == 'revive'
   showPraiseModal.value = false
   pendingPropKey.value = ''
   praiseError.value = ''
+  if (wasRevive && remainTimeSec.value == 0) {
+    showTimeoutModal.value = true
+  }
+}
+
+function onTapRevivePraise() : void {
+  playSfx('tap')
+  showTimeoutModal.value = false
+  pendingPropKey.value = 'revive'
+  praiseInput.value = ''
+  praiseError.value = ''
+  showPraiseModal.value = true
+}
+
+function onRestartAfterTimeout() : void {
+  playSfx('tap')
+  showTimeoutModal.value = false
+  clearGameProgress()
+  const seed = mode.value == 'daily' ? getTodaySeed(level.value) : Date.now() % 1000000
+  initLevel(mode.value, level.value, seed, false)
 }
 
 async function submitPraiseAndClaim() : Promise<void> {
   const lastText = getLastPraiseText()
-  const check = validatePraise(praiseInput.value, lastText)
+  const check = validatePraise(praiseInput.value, lastText, partnerName.value)
   if (!check.passed) {
     playSfx('bounce')
     praiseError.value = check.message
@@ -1350,17 +1663,30 @@ async function submitPraiseAndClaim() : Promise<void> {
   const propName = getPropDisplayName(key)
   const cleanPraise = praiseInput.value.trim()
 
-  changePropCount(key, 1)
   showPraiseModal.value = false
   praiseError.value = ''
 
+  submitPraiseRecord(cleanPraise, key, propName, levelConfig.value.title)
+
+  if (key == 'revive') {
+    playSfx('prop')
+    extraTimeSec.value += 90
+    showTimeoutModal.value = false
+    uni.showToast({
+      title: '嘴真甜！免费续命 +90 秒，加油周宝 💕',
+      icon: 'none',
+      duration: 2000
+    })
+    return
+  }
+
+  changePropCount(key, 1)
   uni.showToast({
     title: check.message,
     icon: 'none',
     duration: 1800
   })
 
-  submitPraiseRecord(cleanPraise, key, propName, levelConfig.value.title)
   executeProp(key)
 }
 
@@ -1471,9 +1797,19 @@ function onVictoryNext() : void {
   }
 }
 
+function goPkLobby() : void {
+  stopTimer()
+  stopPkPolling()
+  stopRippleTimer()
+  uni.redirectTo({
+    url: '/pages/pk/pk'
+  })
+}
+
 function goBack() : void {
   persistCurrentProgress()
   stopTimer()
+  stopPkPolling()
   stopRippleTimer()
   uni.navigateBack({
     fail: () => {
@@ -1501,6 +1837,22 @@ onLoad((options : OnLoadOptions) => {
   const m = options['mode']
   const lv = options['level']
   const parsedMode = typeof m == 'string' && (m as string).length > 0 ? (m as string) : 'free'
+
+  if (parsedMode == 'pk') {
+    const rCode = options['roomCode']
+    const rSeed = options['seed']
+    const opp = options['oppName']
+    pkRoomCode.value = typeof rCode == 'string' ? (rCode as string) : ''
+    pkOpponentName.value = typeof opp == 'string' && (opp as string).length > 0 ? decodeURIComponent(opp as string) : '好友'
+    let seedNum = 1314
+    if (typeof rSeed == 'string' && (rSeed as string).length > 0) {
+      const s = parseInt(rSeed as string)
+      if (!isNaN(s) && s > 0) seedNum = s
+    }
+    initLevel('pk', 1, seedNum, true)
+    return
+  }
+
   let parsedLv = 1
   if (typeof lv == 'string' && (lv as string).length > 0) {
     const n = parseInt(lv as string)
@@ -1515,6 +1867,7 @@ onLoad((options : OnLoadOptions) => {
 onUnload(() => {
   persistCurrentProgress()
   stopTimer()
+  stopPkPolling()
   stopRippleTimer()
   stopWobbleTimer()
   if (loadingTimerId != 0) {
@@ -1616,10 +1969,18 @@ onUnload(() => {
   border-color: #1A1A1A;
 }
 
+.hud-pill-urgent {
+  background-color: #EF4444;
+}
+
 .hud-text {
   font-size: 11px;
   font-weight: bold;
   color: #1A1A1A;
+}
+
+.hud-text-urgent {
+  color: #FFFFFF;
 }
 
 .tool-btn-cartoon {
@@ -1714,8 +2075,20 @@ onUnload(() => {
   border-style: solid;
   border-color: #1A1A1A;
   overflow: visible;
-  transition-property: transform;
-  transition-duration: 50ms;
+}
+
+.board-shaking {
+  animation-name: boardShake;
+  animation-duration: 150ms;
+  animation-timing-function: ease-out;
+}
+
+@keyframes boardShake {
+  0% { transform: translate3d(0px, 0px, 0px); }
+  25% { transform: translate3d(4px, -3px, 0px); }
+  55% { transform: translate3d(-4px, 2px, 0px); }
+  80% { transform: translate3d(2px, 0px, 0px); }
+  100% { transform: translate3d(0px, 0px, 0px); }
 }
 
 .board-stage {
@@ -1739,19 +2112,14 @@ onUnload(() => {
   border-style: solid;
   align-items: center;
   justify-content: center;
-  transition-property: transform, opacity;
-  transition-duration: 120ms;
-  transition-timing-function: ease-out;
+  will-change: transform;
+  backface-visibility: hidden;
 }
 
-.brick-gloss {
-  position: absolute;
-  top: 2px;
-  left: 3px;
-  right: 3px;
-  height: 3px;
-  border-radius: 3px;
-  background-color: rgba(255, 255, 255, 0.72);
+.brick-ripple-anim {
+  transition-property: transform, opacity;
+  transition-duration: 180ms;
+  transition-timing-function: ease-out;
 }
 
 .brick-wobble {
@@ -1759,6 +2127,9 @@ onUnload(() => {
   border-color: #FF2E63;
   border-bottom-color: #B81D46;
   z-index: 25;
+  transition-property: transform;
+  transition-duration: 70ms;
+  transition-timing-function: ease-in-out;
 }
 
 .brick-wave-crest {
@@ -1784,6 +2155,11 @@ onUnload(() => {
   line-height: 28px;
 }
 
+.brick-img {
+  width: 92%;
+  height: 92%;
+}
+
 .burst-ring {
   position: absolute;
   border-radius: 99px;
@@ -1802,14 +2178,18 @@ onUnload(() => {
   border-style: solid;
   pointer-events: none;
   z-index: 35;
-  transition-property: left, top, transform, opacity;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transition-property: transform, opacity;
 }
 
 .hit-float {
   position: absolute;
   pointer-events: none;
-  transition-property: top, transform, opacity;
-  transition-duration: 420ms;
+  will-change: transform, opacity;
+  backface-visibility: hidden;
+  transition-property: transform, opacity;
+  transition-duration: 400ms;
   transition-timing-function: ease-out;
 }
 
@@ -1878,6 +2258,124 @@ onUnload(() => {
 
 .prop-tag-has {
   background-color: #10B981;
+}
+
+.prop-tag-empty {
+  background-color: #64748B;
+}
+
+.prop-disabled {
+  opacity: 0.55;
+}
+
+.pk-progress-card {
+  flex-direction: row;
+  align-items: center;
+  background-color: #FFFFFF;
+  border-radius: 12px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 8px;
+  padding-right: 8px;
+  margin-left: 4px;
+  margin-right: 4px;
+  margin-bottom: 4px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.pk-side {
+  flex: 1;
+}
+
+.pk-name-row {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 3px;
+}
+
+.pk-side-name {
+  font-size: 11px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.pk-pct-me {
+  font-size: 11px;
+  font-weight: bold;
+  color: #10B981;
+}
+
+.pk-pct-opp {
+  font-size: 11px;
+  font-weight: bold;
+  color: #EF4444;
+}
+
+.pk-bar-bg {
+  width: 100%;
+  height: 8px;
+  background-color: #E2E8F0;
+  border-radius: 4px;
+  overflow: hidden;
+  border-width: 1px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.pk-bar-me {
+  height: 100%;
+  background-color: #22C55E;
+}
+
+.pk-bar-opp {
+  height: 100%;
+  background-color: #EF4444;
+}
+
+.pk-vs-mini {
+  width: 28px;
+  height: 24px;
+  margin-left: 6px;
+  margin-right: 6px;
+  border-radius: 8px;
+  background-color: #1A1A1A;
+  align-items: center;
+  justify-content: center;
+}
+
+.pk-vs-mini-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #FDE047;
+}
+
+.pk-penalty-box {
+  width: 100%;
+  background-color: #FEF2F2;
+  border-radius: 12px;
+  padding: 10px;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #EF4444;
+  margin-bottom: 12px;
+}
+
+.pk-penalty-title {
+  font-size: 12px;
+  font-weight: bold;
+  color: #DC2626;
+  margin-bottom: 4px;
+}
+
+.pk-penalty-line {
+  font-size: 12px;
+  color: #1A1A1A;
+  font-weight: bold;
+  line-height: 19px;
 }
 
 .prop-tag-text {

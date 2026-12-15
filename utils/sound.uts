@@ -1,11 +1,13 @@
 /**
- * 游戏打击感音效控制器（基于本地 static/audio/*.wav，零网络延迟）
+ * 高性能游戏音效控制器（复用音频实例池 + 防抖限流，避免微信小游戏频繁创建销毁导致的掉帧）
  */
 
 const MUTE_STORAGE_KEY = 'zhoubao_sound_muted_v1'
 
 let isMutedCache : boolean = false
 let initialized : boolean = false
+const audioPool = new Map<string, InnerAudioContext>()
+const lastPlayTime = new Map<string, number>()
 
 function ensureInit() : void {
   if (initialized) return
@@ -29,7 +31,10 @@ export function toggleSoundMute() : boolean {
   ensureInit()
   isMutedCache = !isMutedCache
   try {
-    uni.setStorageSync(MUTE_STORAGE_KEY, isMutedCache)
+    uni.setStorage({
+      key: MUTE_STORAGE_KEY,
+      data: isMutedCache
+    })
   } catch (e) {
     // ignore
   }
@@ -41,18 +46,25 @@ export function playSfx(name : string) : void {
   if (isMutedCache) {
     return
   }
+  const now = Date.now()
+  const prev = lastPlayTime.get(name) ?? 0
+  if (now - prev < 45) {
+    return
+  }
+  lastPlayTime.set(name, now)
+
   try {
-    const ctx = uni.createInnerAudioContext()
-    ctx.src = `/static/audio/${name}.wav`
-    ctx.volume = 0.85
-    ctx.onEnded(() => {
-      ctx.destroy()
-    })
-    ctx.onError(() => {
-      ctx.destroy()
-    })
+    let ctx = audioPool.get(name)
+    if (ctx == null) {
+      ctx = uni.createInnerAudioContext()
+      ctx.src = `/static/audio/${name}.wav`
+      ctx.volume = 0.85
+      audioPool.set(name, ctx)
+    } else {
+      ctx.stop()
+    }
     ctx.play()
   } catch (e) {
-    // ignore audio failures on unsupported environments
+    // ignore audio failures
   }
 }

@@ -66,6 +66,7 @@ export function getPropDisplayName(propKey : string) : string {
   if (propKey == 'hint') return '智能提示'
   if (propKey == 'shuffle') return '打乱洗牌'
   if (propKey == 'eliminate') return '魔法消一对'
+  if (propKey == 'revive') return '续命+90秒'
   return '神秘道具'
 }
 
@@ -104,20 +105,20 @@ function isGibberishOrRepeated(text : string) : boolean {
 }
 
 /**
- * 校验周宝输入的夸夸文案
+ * 校验玩家输入的夸夸文案（支持动态对象称呼）
  */
-export function validatePraise(rawText : string, lastPraise : string) : PraiseCheckResult {
+export function validatePraise(rawText : string, lastPraise : string, partnerName : string = '对象') : PraiseCheckResult {
   const text = rawText.trim()
+  const target = partnerName.trim().length > 0 ? partnerName.trim() : '对象'
 
   if (text.length < 4) {
-    const tip = REJECT_EMPTY_TIPS[text.length % REJECT_EMPTY_TIPS.length]
-    return { passed: false, message: tip }
+    return { passed: false, message: `字还没打完呢，快认真夸夸${target}（至少4个字）才能领道具哦 🥺` }
   }
 
   if (lastPraise.length > 0 && text == lastPraise.trim()) {
     return {
       passed: false,
-      message: '这句刚刚夸过啦！不许复制粘贴，换个新花样夸夸我嘛 😉'
+      message: `这句刚刚夸过${target}啦！不许复制粘贴，换个新花样嘛 😉`
     }
   }
 
@@ -131,7 +132,7 @@ export function validatePraise(rawText : string, lastPraise : string) : PraiseCh
     if (text.indexOf(NEGATIVE_KEYWORDS[i]) >= 0) {
       return {
         passed: false,
-        message: `竟然敢说“${NEGATIVE_KEYWORDS[i]}”？！不给道具，快重新好好夸我 😤`
+        message: `竟然敢说${target}“${NEGATIVE_KEYWORDS[i]}”？！不给道具，快重新好好夸 😤`
       }
     }
   }
@@ -146,16 +147,19 @@ export function validatePraise(rawText : string, lastPraise : string) : PraiseCh
   }
 
   if (!hasPraise) {
-    const idx = text.length % REJECT_NO_PRAISE_TIPS.length
     return {
       passed: false,
-      message: REJECT_NO_PRAISE_TIPS[idx]
+      message: `不够甜！多加点夸${target}“帅、好、棒、爱你”之类的彩虹屁吧 🌈`
     }
   }
 
-  const okIdx = text.length % PASS_TIPS.length
+  const okList : string[] = [
+    `嘻嘻，嘴真甜！${target}听完立刻双手奉上免费道具 🎁`,
+    `${target}听完心花怒放，马上赏你一个道具 💕`,
+    `彩虹屁达标！替${target}给你送上免费道具 ✨`
+  ]
   return {
     passed: true,
-    message: PASS_TIPS[okIdx]
+    message: okList[text.length % okList.length]
   }
 }

@@ -25,6 +25,14 @@
         "navigationBarBackgroundColor": "#4CD07E",
         "navigationBarTextStyle": "black"
       }
+    },
+    {
+      "path": "pages/pk/pk",
+      "style": {
+        "navigationBarTitleText": "好友在线 PK",
+        "navigationBarBackgroundColor": "#4CD07E",
+        "navigationBarTextStyle": "black"
+      }
     }
   ],
   "globalStyle": {

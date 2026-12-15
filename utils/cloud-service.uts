@@ -7,6 +7,7 @@
 import { DEFAULT_VICTORY_MESSAGES } from './praise-validator.uts'
 import { getTodayDateStr } from './game-engine.uts'
 import { PropertyDeed, getPropertyDeedForLevel, computeTotalAssetWan } from './real-estate.uts'
+import { getOrCreateUserId, getUserNickname } from './user-identity.uts'
 
 export type PropInventory = {
   undo : number
@@ -262,7 +263,8 @@ export async function fetchPlayerSummary() : Promise<PlayerSummary> {
       customUI: true
     })
     const today = getTodayDateStr()
-    const res = await cloudObj.getSummary(today) as UTSJSONObject
+    const uid = getOrCreateUserId()
+    const res = await cloudObj.getSummary(today, uid) as UTSJSONObject
     if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
       const data = res.getJSON('data')
       if (data != null) {
@@ -337,6 +339,8 @@ export async function submitClearRecord(mode : string, level : number, steps : n
       customUI: true
     })
     await cloudObj.saveClearRecord({
+      userId: getOrCreateUserId(),
+      nickname: getUserNickname(),
       mode: mode,
       level: level,
       floorNumber: nextFloor,
@@ -381,6 +385,8 @@ export async function submitPraiseRecord(content : string, propKey : string, pro
       customUI: true
     })
     await cloudObj.savePraise({
+      userId: getOrCreateUserId(),
+      nickname: getUserNickname(),
       content: content,
       propKey: propKey,
       propName: propName,
@@ -400,7 +406,8 @@ export async function fetchPraiseList() : Promise<PraiseRecord[]> {
     const cloudObj = uniCloud.importObject('zhoubao-game', {
       customUI: true
     })
-    const res = await cloudObj.getPraiseList(50) as UTSJSONObject
+    const uid = getOrCreateUserId()
+    const res = await cloudObj.getPraiseList(50, uid) as UTSJSONObject
     if (res != null && (res.getNumber('errCode') ?? -1) == 0) {
       const arr = res.getArray('data')
       if (arr != null && arr.length > 0) {
@@ -425,17 +432,35 @@ export async function fetchPraiseList() : Promise<PraiseRecord[]> {
   return localList
 }
 
+let pendingSaveTimer : number = 0
+
 export function saveGameProgress(state : SavedGameState) : void {
-  try {
-    uni.setStorageSync(KEY_SAVED_GAME, JSON.stringify(state))
-  } catch (e) {
-    // ignore
+  // 异步防抖写入，绝不阻塞游戏消除主线程帧率
+  if (pendingSaveTimer != 0) {
+    clearTimeout(pendingSaveTimer)
   }
+  pendingSaveTimer = setTimeout(() => {
+    pendingSaveTimer = 0
+    try {
+      uni.setStorage({
+        key: KEY_SAVED_GAME,
+        data: JSON.stringify(state)
+      })
+    } catch (e) {
+      // ignore
+    }
+  }, 260)
 }
 
 export function clearGameProgress() : void {
+  if (pendingSaveTimer != 0) {
+    clearTimeout(pendingSaveTimer)
+    pendingSaveTimer = 0
+  }
   try {
-    uni.removeStorageSync(KEY_SAVED_GAME)
+    uni.removeStorage({
+      key: KEY_SAVED_GAME
+    })
   } catch (e) {
     // ignore
   }
@@ -474,22 +499,33 @@ export function loadGameProgress() : SavedGameState | null {
   return null
 }
 
+let totalBricksCache : number = -1
+
 export function getTotalEliminatedBricks() : number {
+  if (totalBricksCache >= 0) {
+    return totalBricksCache
+  }
   try {
     const val = uni.getStorageSync(KEY_TOTAL_BRICKS)
     if (typeof val == 'number' && (val as number) > 0) {
-      return val as number
+      totalBricksCache = val as number
+      return totalBricksCache
     }
   } catch (e) {
     // ignore
   }
+  totalBricksCache = 0
   return 0
 }
 
 export function addEliminatedBricks(count : number) : void {
   const next = getTotalEliminatedBricks() + count
+  totalBricksCache = next
   try {
-    uni.setStorageSync(KEY_TOTAL_BRICKS, next)
+    uni.setStorage({
+      key: KEY_TOTAL_BRICKS,
+      data: next
+    })
   } catch (e) {
     // ignore
   }

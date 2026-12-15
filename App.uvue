@@ -1,10 +1,69 @@
 <script lang="uts">
+const APP_CACHE_VERSION_KEY = 'zhoubao_app_cache_ver'
+const CURRENT_APP_VERSION = '2.0.0'
+
+function checkWeixinMiniProgramUpdate() : void {
+  // #ifdef MP-WEIXIN
+  try {
+    const updateManager = uni.getUpdateManager()
+    updateManager.onCheckForUpdate((res) => {
+      if (res.hasUpdate) {
+        console.log('检测到新版本，正在后台下载...')
+      }
+    })
+    updateManager.onUpdateReady(() => {
+      uni.showModal({
+        title: '✨ 发现新版本',
+        content: '周宝的砖了个砖已更新（新增高难关卡、流畅度优化与多用户独立存档），是否立即重启并刷新缓存？',
+        confirmText: '立即更新',
+        confirmColor: '#10B981',
+        showCancel: false,
+        success: (res) => {
+          if (res.confirm) {
+            try {
+              // 清理可能与新版不兼容的旧半局对局缓存（保留已通关房产证与收藏）
+              uni.removeStorageSync('zhoubao_saved_game_v1')
+            } catch (e) {
+              // ignore
+            }
+            updateManager.applyUpdate()
+          }
+        }
+      })
+    })
+    updateManager.onUpdateFailed(() => {
+      uni.showToast({
+        title: '新版本下载失败，请稍后重进小程序',
+        icon: 'none'
+      })
+    })
+  } catch (e) {
+    console.log('当前环境不支持 getUpdateManager:', e)
+  }
+  // #endif
+}
+
+function migrateCacheIfNeeded() : void {
+  try {
+    const prevVer = uni.getStorageSync(APP_CACHE_VERSION_KEY)
+    if (prevVer != CURRENT_APP_VERSION) {
+      // 版本升级时自动清理旧半局棋盘存档，确保立即应用新版本棋盘与难度规则
+      uni.removeStorageSync('zhoubao_saved_game_v1')
+      uni.setStorageSync(APP_CACHE_VERSION_KEY, CURRENT_APP_VERSION)
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
 export default {
   onLaunch: function () {
-    console.log('周宝的砖了个砖 启动啦 💕')
+    console.log('周宝的砖了个砖 启动啦 💕 v' + CURRENT_APP_VERSION)
+    migrateCacheIfNeeded()
+    checkWeixinMiniProgramUpdate()
   },
   onShow: function () {
-    console.log('周宝回来玩游戏啦')
+    checkWeixinMiniProgramUpdate()
   },
   onHide: function () {
     console.log('App Hide')
@@ -20,4 +79,4 @@ export default {
 .uni-column {
   flex-direction: column;
 }
-</style>,
+</style>

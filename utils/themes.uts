@@ -87,7 +87,7 @@ export const BRICK_THEMES : BrickTheme[] = [
   },
   {
     id: 'classic',
-    name: '经典国潮风',
+    name: '麻将风格',
     preview: '🀄',
     tiles: [
       { icon: '🀄', bg: '#FFF0F0', border: '#F0A1A1' },
