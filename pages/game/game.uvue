@@ -81,17 +81,15 @@
         }"
       >
         <view
+          id="boardStage"
           class="board-stage"
           :style="{
             width: boardWidth + 'px',
             height: boardHeight + 'px',
             backgroundColor: activeWallpaper.boardStageBg
           }"
-          @touchmove.stop.prevent="onBoardTouchMove"
-          @touchend="onBoardTouchEnd"
-          @touchcancel="onBoardTouchEnd"
         >
-          <!-- 3D 立体砖块层（120Hz 极速拖拽管线：拖拽时不重建数组，仅单数值 GPU translate3d 合成） -->
+          <!-- 3D 立体砖块层（纯展示，由顶层统一透明触控层接管全部触摸，彻底杜绝真机 <image> 截断滑动） -->
           <view
             v-for="tile in renderTiles"
             :key="tile.key"
@@ -103,12 +101,9 @@
               width: tileSize + 'px',
               height: tileSize + 'px',
               backgroundColor: tile.bg,
-              borderColor: tile.border,
               borderBottomColor: tile.borderBottom,
-              opacity: tile.opacityVal,
-              transform: getLiveTileTransform(tile)
+              transform: tile.tileTransform
             }"
-            @touchstart.stop="onTileTouchStart($event, tile.row, tile.col)"
           >
             <image
               v-if="tile.imgSrc.length > 0"
@@ -125,6 +120,94 @@
                 fontWeight: tile.isMahjong ? 'bold' : 'normal'
               }"
             >{{ tile.icon }}</text>
+          </view>
+
+          <!-- 统一透明触控接收层：全部使用 bindtouch* + touch-action:none，彻底解决体验版 catchtouchmove 不触发的问题 -->
+          <view
+            class="board-touch-layer"
+            :class="(showPraiseModal || showVictoryModal || showTimeoutModal || showPkResultModal || showPkAbortedModal || showLoadingOverlay) ? 'board-touch-hidden' : ''"
+            @touchstart="onBoardTouchStart"
+            @touchmove="onBoardTouchMove"
+            @touchend="onBoardTouchEnd"
+            @touchcancel="onBoardTouchCancel"
+          ></view>
+
+          <!-- ✨ 多可消同款自选聚光灯层（仅高亮当前砖与可直接消除的目标，不误导远处无关砖） -->
+          <view v-if="choiceOverlayItems.length > 0" class="hint-overlay-layer">
+            <view
+              v-if="choiceOriginPos != null"
+              class="hint-halo-ring hint-halo-from"
+              :style="{
+                left: (choiceOriginPos.col * cellStep + tileGap - 4) + 'px',
+                top: (choiceOriginPos.row * cellStep + tileGap - 4) + 'px',
+                width: (tileSize + 8) + 'px',
+                height: (tileSize + 8) + 'px'
+              }"
+            ></view>
+            <view
+              v-for="ci in choiceOverlayItems"
+              :key="ci.key"
+              class="hint-halo-ring hint-halo-to"
+              :style="{
+                left: (ci.left - 4) + 'px',
+                top: (ci.top - 4) + 'px',
+                width: (tileSize + 8) + 'px',
+                height: (tileSize + 8) + 'px'
+              }"
+            ></view>
+            <view
+              v-if="choiceBadgePos != null"
+              class="hint-action-badge"
+              :style="{
+                left: choiceBadgePos.left + 'px',
+                top: choiceBadgePos.top + 'px'
+              }"
+            >
+              <text class="hint-action-badge-text">👆 选一个消除</text>
+            </view>
+          </view>
+
+          <!-- 💡 提示道具：聚光灯高亮光环 + 浮动操作指引气泡 + 滑动落点框（全穿透不挡操作） -->
+          <view v-if="hintGuide != null" class="hint-overlay-layer">
+            <view
+              class="hint-halo-ring hint-halo-from"
+              :style="{
+                left: (hintGuide.fromLeft - 4) + 'px',
+                top: (hintGuide.fromTop - 4) + 'px',
+                width: (tileSize + 8) + 'px',
+                height: (tileSize + 8) + 'px'
+              }"
+            ></view>
+            <view
+              class="hint-halo-ring hint-halo-to"
+              :style="{
+                left: (hintGuide.toLeft - 4) + 'px',
+                top: (hintGuide.toTop - 4) + 'px',
+                width: (tileSize + 8) + 'px',
+                height: (tileSize + 8) + 'px'
+              }"
+            ></view>
+            <view
+              v-if="hintGuide.hasLanding"
+              class="hint-landing-box"
+              :style="{
+                left: hintGuide.landLeft + 'px',
+                top: hintGuide.landTop + 'px',
+                width: tileSize + 'px',
+                height: tileSize + 'px'
+              }"
+            >
+              <text class="hint-landing-text">落点</text>
+            </view>
+            <view
+              class="hint-action-badge"
+              :style="{
+                left: hintGuide.badgeLeft + 'px',
+                top: hintGuide.badgeTop + 'px'
+              }"
+            >
+              <text class="hint-action-badge-text">{{ hintGuide.badgeText }}</text>
+            </view>
           </view>
 
           <!-- 格斗打击感：冲击波光环层 -->
@@ -247,6 +330,7 @@
           v-model="praiseInput"
           :placeholder="'例如：' + partnerName + '天下第一帅，超温柔超宠我，最爱你啦！'"
           :maxlength="120"
+          :fixed="true"
         ></textarea>
 
         <text v-if="praiseError.length > 0" class="praise-error">{{ praiseError }}</text>
@@ -377,8 +461,8 @@
 </template>
 
 <script setup lang="uts">
-import { ref, computed } from 'vue'
-import { onLoad, onUnload } from '@dcloudio/uni-app'
+import { ref, computed, getCurrentInstance } from 'vue'
+import { onLoad, onReady, onUnload } from '@dcloudio/uni-app'
 import {
   Pos,
   LevelConfig,
@@ -392,6 +476,7 @@ import {
   canDirectMatch,
   findAllAdjacentIdenticalNeighbors,
   findDirectMatchInDirection,
+  findAllDirectMatches,
   buildPushPlan,
   computePushVisualOffsets,
   simulateSlideMove,
@@ -405,6 +490,7 @@ import {
   RecordRewardResult,
   loadCollectionState,
   getActiveBoardBricks,
+  getBrickImagePath,
   getWallpaperById,
   claimNewRecordReward
 } from '../../utils/collection.uts'
@@ -436,6 +522,8 @@ import {
 import {
   isSoundMuted,
   toggleSoundMute,
+  isScreenShakeEnabled,
+  triggerHapticFeedback,
   playSfx
 } from '../../utils/sound.uts'
 import {
@@ -461,13 +549,11 @@ type RenderTile = {
   icon : string
   imgSrc : string
   bg : string
-  border : string
   borderBottom : string
   textColor : string
   fontSize : number
   isMahjong : boolean
   extraClass : string
-  opacityVal : number
   tileTransform : string
 }
 
@@ -506,6 +592,19 @@ type HitFloat = {
   y : number
   text : string
   rising : boolean
+}
+
+type HintGuideOverlay = {
+  fromLeft : number
+  fromTop : number
+  toLeft : number
+  toTop : number
+  badgeLeft : number
+  badgeTop : number
+  badgeText : string
+  hasLanding : boolean
+  landLeft : number
+  landTop : number
 }
 
 const PARTICLE_COLORS : string[] = [
@@ -547,11 +646,16 @@ const tileSize = computed<number>(() : number => Math.max(24, cellStep.value - t
 const iconFontSize = computed<number>(() : number => Math.max(18, Math.floor(tileSize.value * 0.72)))
 const boardWidth = computed<number>(() : number => levelConfig.value.cols * cellStep.value + tileGap.value)
 const boardHeight = computed<number>(() : number => levelConfig.value.rows * cellStep.value + tileGap.value)
+const boardRectLeft = ref<number>(0)
+const boardRectTop = ref<number>(0)
+const boardRectMeasured = ref<boolean>(false)
+const pageProxy = getCurrentInstance()?.proxy ?? null
 
 // 核心状态
 const grid = ref<number[][]>([])
 const undoStack = ref<number[][][]>([])
 const selectedPos = ref<Pos | null>(null)
+const choiceTargets = ref<Pos[]>([])
 const hintMove = ref<HintMove | null>(null)
 const hintBanner = ref<string>('')
 
@@ -577,7 +681,6 @@ const burstRings = ref<BurstRing[]>([])
 const particles = ref<FxParticle[]>([])
 const hitFloats = ref<HitFloat[]>([])
 let fxSeed : number = 1
-let lastTouchMoveAt : number = 0
 
 // 道具库存
 const propsInv = ref<PropInventory>(loadProps())
@@ -596,13 +699,11 @@ const earnedDeed = ref<PropertyDeed>(getPropertyDeedForLevel(1))
 const recordReward = ref<RecordRewardResult | null>(null)
 const currentFloorBase = ref<number>(loadLocalRecords().length)
 
-// 双击检测 & 同类砖块左右摇摆提示
-const lastTapRow = ref<number>(-1)
-const lastTapCol = ref<number>(-1)
-const lastTapAt = ref<number>(0)
+// 单击同款砖块左右摇摆提示（纯 CSS @keyframes 硬件加速，零 JS 帧循环）
 const wobbleTypeId = ref<number>(0)
-const wobbleAngle = ref<number>(0)
 let wobbleTimerId : number = 0
+let persistTimerId : number = 0
+let lastDragRenderAt : number = 0
 
 // 120Hz 极速拖拽状态（只记录连续被推区间 + 单一像素偏移 dragPx，零 Map / 零数组重建）
 const isDragging = ref<boolean>(false)
@@ -622,6 +723,17 @@ const dragMaxR = ref<number>(-1)
 const dragMinC = ref<number>(-1)
 const dragMaxC = ref<number>(-1)
 const dragPx = ref<number>(0)
+
+// 拖拽/单击线性吸附碰撞消除动画状态（纯 CSS linear transition，丝滑线性飞向目标碰撞后爆裂）
+const snapRow = ref<number>(-1)
+const snapCol = ref<number>(-1)
+const snapDx = ref<number>(0)
+const snapDy = ref<number>(0)
+const snapTargetRow = ref<number>(-1)
+const snapTargetCol = ref<number>(-1)
+const snapSpeedClass = ref<string>('brick-snap-2')
+let snapStartTimerId : number = 0
+let snapTimerId : number = 0
 
 let timerId : number = 0
 let comboTimerId : number = 0
@@ -682,6 +794,96 @@ const slotList = computed<SlotItem[]>(() : SlotItem[] => {
   return list
 })
 
+const choiceOriginPos = computed<Pos | null>(() : Pos | null => {
+  if (choiceTargets.value.length == 0) {
+    return null
+  }
+  return selectedPos.value
+})
+
+const choiceOverlayItems = computed<SlotItem[]>(() : SlotItem[] => {
+  const targets = choiceTargets.value
+  if (targets.length == 0) {
+    return []
+  }
+  const step = cellStep.value
+  const gap = tileGap.value
+  const list : SlotItem[] = []
+  for (let i = 0; i < targets.length; i++) {
+    const p = targets[i]
+    list.push({
+      key: `ch_${p.row}_${p.col}`,
+      left: p.col * step + gap,
+      top: p.row * step + gap
+    })
+  }
+  return list
+})
+
+const choiceBadgePos = computed<SlotItem | null>(() : SlotItem | null => {
+  const origin = choiceOriginPos.value
+  if (origin == null) {
+    return null
+  }
+  const step = cellStep.value
+  const gap = tileGap.value
+  const tSize = tileSize.value
+  const fromLeft = origin.col * step + gap
+  const fromTop = origin.row * step + gap
+  const estBadgeW = 94
+  const badgeLeft = Math.max(2, Math.min(boardWidth.value - estBadgeW - 2, fromLeft + Math.floor((tSize - estBadgeW) / 2)))
+  const badgeTop = origin.row <= 0 ? (fromTop + tSize + 5) : (fromTop - 27)
+  return {
+    key: 'ch_badge',
+    left: badgeLeft,
+    top: badgeTop
+  }
+})
+
+const hintGuide = computed<HintGuideOverlay | null>(() : HintGuideOverlay | null => {
+  const h = hintMove.value
+  if (h == null) {
+    return null
+  }
+  const step = cellStep.value
+  const gap = tileGap.value
+  const tSize = tileSize.value
+  const fromLeft = h.from.col * step + gap
+  const fromTop = h.from.row * step + gap
+  const toLeft = h.to.col * step + gap
+  const toTop = h.to.row * step + gap
+
+  let badgeText = '👆 点这里'
+  if (h.kind == 'slide') {
+    if (h.dr < 0) badgeText = `⬆️ 上推${h.steps}格`
+    else if (h.dr > 0) badgeText = `⬇️ 下推${h.steps}格`
+    else if (h.dc < 0) badgeText = `⬅️ 左推${h.steps}格`
+    else badgeText = `➡️ 右推${h.steps}格`
+  }
+
+  const estBadgeW = 78
+  const rawBadgeLeft = fromLeft + Math.floor((tSize - estBadgeW) / 2)
+  const badgeLeft = Math.max(2, Math.min(boardWidth.value - estBadgeW - 2, rawBadgeLeft))
+  const badgeTop = h.from.row <= 0 ? (fromTop + tSize + 5) : (fromTop - 27)
+
+  const hasLanding = (h.kind == 'slide' && h.steps > 0)
+  const landLeft = (h.from.col + h.dc * h.steps) * step + gap
+  const landTop = (h.from.row + h.dr * h.steps) * step + gap
+
+  return {
+    fromLeft: fromLeft,
+    fromTop: fromTop,
+    toLeft: toLeft,
+    toTop: toTop,
+    badgeLeft: badgeLeft,
+    badgeTop: badgeTop,
+    badgeText: badgeText,
+    hasLanding: hasLanding,
+    landLeft: landLeft,
+    landTop: landTop
+  }
+})
+
 const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
   const list : RenderTile[] = []
   const g = grid.value
@@ -695,9 +897,25 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
   const gap = tileGap.value
   const boardBricks = activeBoardBricks.value
   const sel = selectedPos.value
+  const choices = choiceTargets.value
+  const hasChoices = choices.length > 0 && sel != null
   const h = hintMove.value
   const wobType = wobbleTypeId.value
-  const wobDeg = wobbleAngle.value
+  const rippling = isRippling.value
+  const sRow = snapRow.value
+  const sCol = snapCol.value
+  const sDx = snapDx.value
+  const sDy = snapDy.value
+  const stRow = snapTargetRow.value
+  const stCol = snapTargetCol.value
+  const sCls = snapSpeedClass.value
+  const curDragPx = dragPx.value
+  const dMinR = dragMinR.value
+  const dMaxR = dragMaxR.value
+  const dMinC = dragMinC.value
+  const dMaxC = dragMaxC.value
+  const dDirR = dragDirR.value
+  const dDirC = dragDirC.value
 
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
@@ -707,37 +925,67 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
       }
       const visual = boardBricks[(typeId - 1) % boardBricks.length]
 
-      const dist = Math.sqrt((r - centerR) * (r - centerR) + (c - centerC) * (c - centerC))
-      const ringIdx = Math.floor(dist * 1.1)
-
       let extraClass = ''
-      let opacityVal = 1
-      let tileTransform = 'translate3d(0px,0px,0px) scale(1)'
+      let tileTransform = 'scale(1)'
+      let ddx = 0
+      let ddy = 0
 
-      if (wave < ringIdx) {
-        opacityVal = 0
-        tileTransform = 'translate3d(0px,20px,0px) scale(0.12)'
-      } else if (wave == ringIdx) {
-        opacityVal = 1
-        extraClass = 'brick-wave-crest'
-        tileTransform = 'translate3d(0px,-10px,0px) scale(1.22)'
+      if (rippling) {
+        const dist = Math.sqrt((r - centerR) * (r - centerR) + (c - centerC) * (c - centerC))
+        const ringIdx = Math.floor(dist * 1.1)
+        if (wave < ringIdx) {
+          extraClass = 'brick-hidden'
+          tileTransform = 'scale(0.12) translateY(20px)'
+        } else if (wave == ringIdx) {
+          extraClass = 'brick-wave-crest'
+          tileTransform = 'scale(1.22) translateY(-10px)'
+        }
       } else {
-        if (wobType > 0 && typeId == wobType) {
+        if (sRow >= 0 && r == sRow && c == sCol) {
+          extraClass = `brick-magnetic-snap ${sCls}`
+          tileTransform = `translate(${sDx}px,${sDy}px) scale(1.06)`
+        } else if (stRow >= 0 && r == stRow && c == stCol) {
+          extraClass = 'brick-magnet-target'
+          tileTransform = 'scale(1.06)'
+        } else if (curDragPx != 0 && r >= dMinR && r <= dMaxR && c >= dMinC && c <= dMaxC) {
+          extraClass = 'brick-dragging'
+          ddx = curDragPx * dDirC
+          ddy = curDragPx * dDirR
+          tileTransform = 'scale(1.04) translateY(-2px)'
+        } else if (hasChoices) {
+          let isChoiceTarget = false
+          for (let ci = 0; ci < choices.length; ci++) {
+            if (choices[ci].row == r && choices[ci].col == c) {
+              isChoiceTarget = true
+              break
+            }
+          }
+          if (sel != null && sel.row == r && sel.col == c) {
+            extraClass = 'brick-selected'
+          } else if (isChoiceTarget) {
+            extraClass = 'brick-hint'
+            tileTransform = ''
+          } else {
+            extraClass = 'brick-dimmed'
+          }
+        } else if (wobType > 0 && typeId == wobType) {
           extraClass = 'brick-wobble'
-          tileTransform = `translate3d(0px,0px,0px) rotate(${wobDeg}deg)`
+          tileTransform = ''
         } else if (sel != null && sel.row == r && sel.col == c) {
           extraClass = 'brick-selected'
-          tileTransform = 'translate3d(0px,0px,0px) scale(1)'
         } else if (
           h != null &&
           ((h.from.row == r && h.from.col == c) || (h.to.row == r && h.to.col == c))
         ) {
           extraClass = 'brick-hint'
-          tileTransform = 'translate3d(0px,-2px,0px) scale(1.06)'
+          tileTransform = ''
+        } else if (h != null) {
+          extraClass = 'brick-dimmed'
         }
       }
 
       const isMj = visual.id.startsWith('m')
+      const brickImgSrc = getBrickImagePath(visual.id)
       const tileFontSize = isMj
         ? Math.max(12, Math.floor(tileSize.value * (visual.icon.length >= 2 ? 0.44 : 0.56)))
         : iconFontSize.value
@@ -746,24 +994,41 @@ const renderTiles = computed<RenderTile[]>(() : RenderTile[] => {
         key: `t_${r}_${c}`,
         row: r,
         col: c,
-        left: c * step + gap,
-        top: r * step + gap,
+        left: c * step + gap + ddx,
+        top: r * step + gap + ddy,
         icon: visual.icon,
-        imgSrc: isMj ? `/static/mahjong/${visual.id}.png` : '',
+        imgSrc: brickImgSrc,
         bg: visual.bg,
-        border: '#1A1A1A',
         borderBottom: isMj ? '#15803D' : visual.border,
         textColor: isMj ? visual.border : '#1A1A1A',
         fontSize: tileFontSize,
         isMahjong: isMj,
         extraClass: extraClass,
-        opacityVal: opacityVal,
         tileTransform: tileTransform
       })
     }
   }
   return list
 })
+
+function measureBoardRect() : void {
+  try {
+    const baseQuery = uni.createSelectorQuery()
+    const query = pageProxy != null ? baseQuery.in(pageProxy) : baseQuery
+    query.select('#boardStage').boundingClientRect((res : any) => {
+      if (res != null) {
+        const r = res as NodeInfo
+        if (r.left != null && r.top != null && (r.top as number) > 0) {
+          boardRectLeft.value = r.left as number
+          boardRectTop.value = r.top as number
+          boardRectMeasured.value = true
+        }
+      }
+    }).exec()
+  } catch (e) {
+    // ignore
+  }
+}
 
 function computeBoardMetrics() : void {
   try {
@@ -776,9 +1041,17 @@ function computeBoardMetrics() : void {
     const maxStepByH = Math.floor((availH - tileGap.value) / levelConfig.value.rows)
     const best = Math.min(maxStepByW, maxStepByH, 44)
     cellStep.value = Math.max(24, best)
+    // 预估初始棋盘坐标作为兜底，避免体验版首帧尚未量测完成时坐标为 0 导致无法滑动
+    if (!boardRectMeasured.value) {
+      boardRectLeft.value = Math.max(4, Math.floor((info.windowWidth - boardWidth.value) / 2))
+      boardRectTop.value = statusBarHeight.value + 118 + extraPkH
+    }
   } catch (e) {
     cellStep.value = 34
   }
+  setTimeout(() => { measureBoardRect() }, 150)
+  setTimeout(() => { measureBoardRect() }, 600)
+  setTimeout(() => { measureBoardRect() }, 1200)
 }
 
 function getPropBadgeText(count : number) : string {
@@ -903,38 +1176,143 @@ function stopWobbleTimer() : void {
   }
 }
 
+function stopSnapAnim() : void {
+  if (snapStartTimerId != 0) {
+    clearTimeout(snapStartTimerId)
+    snapStartTimerId = 0
+  }
+  if (snapTimerId != 0) {
+    clearTimeout(snapTimerId)
+    snapTimerId = 0
+  }
+  snapRow.value = -1
+  snapCol.value = -1
+  snapDx.value = 0
+  snapDy.value = 0
+  snapTargetRow.value = -1
+  snapTargetCol.value = -1
+}
+
 /**
- * 双击任意砖块：手机震动 + 全盘所有相同图案砖块一起左右摇摆高亮
+ * 同款砖块无遮挡线性吸附碰撞消除：
+ * 1) 滑动落位后（如 12 滑到 2 后与 5 无阻挡）：先在落位格定格，再沿直线匀速线性吸附飞向 5 相撞消除；
+ * 2) 单击直连同款（如 12 与 2 无阻挡）：被点击的砖块直接沿直线匀速线性吸附飞向对方相撞消除！
+ */
+function triggerMagneticCollideEliminate(sr : number, sc : number, partner : Pos, preUndoSaved : boolean) : void {
+  const matchedType = grid.value[sr][sc]
+  if (matchedType <= 0 || grid.value[partner.row][partner.col] != matchedType) {
+    return
+  }
+  stopWobbleTimer()
+  wobbleTypeId.value = 0
+  selectedPos.value = null
+  stopSnapAnim()
+
+  const dr = partner.row > sr ? 1 : (partner.row < sr ? -1 : 0)
+  const dc = partner.col > sc ? 1 : (partner.col < sc ? -1 : 0)
+  const cellDist = Math.abs(partner.row - sr) + Math.abs(partner.col - sc)
+  const flyDist = cellDist <= 1
+    ? Math.round(cellStep.value * 0.86)
+    : Math.round((cellDist - 0.04) * cellStep.value)
+
+  // 更利落的高速匀速线性吸附节奏，按格距等比缩放
+  let durationMs = 82
+  let speedCls = 'brick-snap-2'
+  if (cellDist <= 1) {
+    durationMs = 58
+    speedCls = 'brick-snap-1'
+  } else if (cellDist == 2) {
+    durationMs = 82
+    speedCls = 'brick-snap-2'
+  } else if (cellDist == 3) {
+    durationMs = 105
+    speedCls = 'brick-snap-3'
+  } else {
+    durationMs = 130
+    speedCls = 'brick-snap-4'
+  }
+
+  // 第 1 帧：锁定起点并挂载 linear 过渡类；16ms(1 帧)后立即全速线性飞出
+  const startDelay = 16
+  snapSpeedClass.value = speedCls
+  snapRow.value = sr
+  snapCol.value = sc
+  snapDx.value = 0
+  snapDy.value = 0
+  snapTargetRow.value = partner.row
+  snapTargetCol.value = partner.col
+
+  snapStartTimerId = setTimeout(() => {
+    snapStartTimerId = 0
+    if (snapRow.value != sr || snapCol.value != sc) {
+      return
+    }
+    snapDx.value = flyDist * dc
+    snapDy.value = flyDist * dr
+  }, startDelay)
+
+  // 提前 8ms 在两砖边缘接触重合的瞬间触发消除，彻底消除“到位停顿再爆裂”的割裂卡顿感
+  const hitDelay = startDelay + Math.max(46, durationMs - 8)
+  snapTimerId = setTimeout(() => {
+    snapTimerId = 0
+    const curType = (sr >= 0 && sr < grid.value.length && sc >= 0 && sc < grid.value[0].length)
+      ? grid.value[sr][sc]
+      : 0
+    const targetType = (partner.row >= 0 && partner.row < grid.value.length && partner.col >= 0 && partner.col < grid.value[0].length)
+      ? grid.value[partner.row][partner.col]
+      : 0
+
+    stopSnapAnim()
+
+    if (curType <= 0 || curType != matchedType || targetType != matchedType) {
+      return
+    }
+
+    if (!preUndoSaved) {
+      pushUndoSnapshot()
+    }
+    const next = cloneGrid(grid.value)
+    next[sr][sc] = 0
+    next[partner.row][partner.col] = 0
+    grid.value = next
+    steps.value += 1
+
+    const impactPos : Pos = cellDist > 1
+      ? { row: partner.row - dr, col: partner.col - dc }
+      : { row: sr, col: sc }
+    triggerMatchEffects(impactPos, partner, matchedType)
+    checkPostMoveState()
+  }, hitDelay)
+}
+
+/**
+ * 单击任意砖块：手机震动 + 全盘所有相同图案砖块纯 CSS 关键帧丝滑左右摇摆高亮（零 JS 帧循环，真机满帧）
  */
 function triggerSameTypeWobble(typeId : number) : void {
   stopWobbleTimer()
-  try {
-    uni.vibrateShort({})
-  } catch (e) {
-    // ignore
-  }
+  triggerHapticFeedback()
   playSfx('tap')
 
   const boardBricks = activeBoardBricks.value
   const brick = boardBricks[(typeId - 1) % boardBricks.length]
   hintBanner.value = `👀 已摇摆高亮全盘【${brick.icon} ${brick.name}】！`
 
-  wobbleTypeId.value = typeId
-  const seq : number[] = [-15, 15, -12, 12, -7, 7, 0]
-  let idx = 0
-
-  const stepNext = () => {
-    if (idx < seq.length) {
-      wobbleAngle.value = seq[idx]
-      idx++
-      wobbleTimerId = setTimeout(stepNext, 75)
-    } else {
+  if (wobbleTypeId.value == typeId) {
+    wobbleTypeId.value = 0
+    wobbleTimerId = setTimeout(() => {
+      wobbleTypeId.value = typeId
+      wobbleTimerId = setTimeout(() => {
+        wobbleTypeId.value = 0
+        wobbleTimerId = 0
+      }, 480)
+    }, 24)
+  } else {
+    wobbleTypeId.value = typeId
+    wobbleTimerId = setTimeout(() => {
       wobbleTypeId.value = 0
-      wobbleAngle.value = 0
       wobbleTimerId = 0
-    }
+    }, 480)
   }
-  stepNext()
 }
 
 function stopRippleTimer() : void {
@@ -945,29 +1323,13 @@ function stopRippleTimer() : void {
 }
 
 /**
- * 120Hz 实时 transform 计算（仅连续被推区间内的砖块叠加 GPU translate3d，其余零开销）
- */
-function getLiveTileTransform(tile : RenderTile) : string {
-  const px = dragPx.value
-  if (
-    px != 0 &&
-    tile.row >= dragMinR.value &&
-    tile.row <= dragMaxR.value &&
-    tile.col >= dragMinC.value &&
-    tile.col <= dragMaxC.value
-  ) {
-    const dx = px * dragDirC.value
-    const dy = px * dragDirR.value
-    return `translate3d(${dx}px,${dy}px,0px) scale(1.04)`
-  }
-  return tile.tileTransform
-}
-
-/**
  * 中心向四周 3D 水波纹浪峰铺开动画（带浪峰隆起与回落）
  */
 function playCenterRippleIntro() : void {
   stopRippleTimer()
+  measureBoardRect()
+  setTimeout(() => { measureBoardRect() }, 80)
+  setTimeout(() => { measureBoardRect() }, 350)
   isRippling.value = true
   rippleWaveStep.value = -2
   const rows = levelConfig.value.rows
@@ -990,6 +1352,9 @@ function playCenterRippleIntro() : void {
 }
 
 function triggerScreenShake(intense : boolean) : void {
+  if (!isScreenShakeEnabled()) {
+    return
+  }
   if (shakeTimerId != 0) {
     clearTimeout(shakeTimerId)
   }
@@ -1212,6 +1577,7 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
   grid.value = generateBoard(levelConfig.value, seed)
   undoStack.value = []
   selectedPos.value = null
+  choiceTargets.value = []
   hintMove.value = null
   hintBanner.value = ''
   steps.value = 0
@@ -1237,6 +1603,7 @@ function initLevel(targetMode : string, targetLevel : number, customSeed : numbe
   particles.value = []
   hitFloats.value = []
   resetDragState()
+  stopSnapAnim()
   rippleWaveStep.value = -2
   startTimer(0)
 
@@ -1270,6 +1637,7 @@ function restoreSavedLevel() : boolean {
   grid.value = saved.grid
   undoStack.value = []
   selectedPos.value = null
+  choiceTargets.value = []
   hintMove.value = null
   hintBanner.value = ''
   steps.value = saved.steps
@@ -1285,6 +1653,7 @@ function restoreSavedLevel() : boolean {
   propsInv.value = loadProps()
   stopPkPolling()
   resetDragState()
+  stopSnapAnim()
   rippleWaveStep.value = -2
   startTimer(saved.elapsedSec)
 
@@ -1313,6 +1682,7 @@ function resetDragState() : void {
   dragMinC.value = -1
   dragMaxC.value = -1
   dragPx.value = 0
+  lastDragRenderAt = 0
 }
 
 function pushUndoSnapshot() : void {
@@ -1324,11 +1694,7 @@ function pushUndoSnapshot() : void {
 
 function triggerMatchEffects(p1 : Pos, p2 : Pos, matchedTypeId : number) : void {
   addEliminatedBricks(2)
-  try {
-    uni.vibrateShort({})
-  } catch (e) {
-    // ignore
-  }
+  triggerHapticFeedback()
   const now = Date.now()
   if (now - lastMatchAt.value <= 4200) {
     comboCount.value += 1
@@ -1357,6 +1723,7 @@ function checkPostMoveState() : void {
   hintMove.value = null
   hintBanner.value = ''
   selectedPos.value = null
+  choiceTargets.value = []
 
   const left = countRemainingTiles(grid.value)
   if (isPkMode.value) {
@@ -1373,7 +1740,16 @@ function checkPostMoveState() : void {
     return
   }
 
-  persistCurrentProgress()
+  // 延迟 260ms 异步落盘，避免 uni.setStorageSync 阻塞消除动画首帧导致掉帧
+  if (persistTimerId != 0) {
+    clearTimeout(persistTimerId)
+  }
+  persistTimerId = setTimeout(() => {
+    persistTimerId = 0
+    if (!isCleared.value) {
+      persistCurrentProgress()
+    }
+  }, 260)
 
   // 延迟 140ms 做死局扫描，优先让消除动画首帧满帧渲染
   setTimeout(() => {
@@ -1408,14 +1784,31 @@ async function handleVictory() : Promise<void> {
   showVictoryModal.value = true
 }
 
-function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
-  if (isCleared.value || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value || showPkResultModal.value || showPkAbortedModal.value) {
+function onBoardTouchStart(e : TouchEvent) : void {
+  if (isCleared.value || snapRow.value >= 0 || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value || showPkResultModal.value || showPkAbortedModal.value) {
     return
   }
   if (e.touches.length == 0) {
     return
   }
   const t = e.touches[0]
+  if (!boardRectMeasured.value || boardRectTop.value <= 0) {
+    measureBoardRect()
+  }
+  const g = grid.value
+  const rows = g.length
+  const cols = rows > 0 ? g[0].length : 0
+  if (rows == 0 || cols == 0) {
+    return
+  }
+  const relX = t.clientX - boardRectLeft.value - tileGap.value * 0.5
+  const relY = t.clientY - boardRectTop.value - tileGap.value * 0.5
+  const c = Math.floor(relX / cellStep.value)
+  const r = Math.floor(relY / cellStep.value)
+  if (r < 0 || r >= rows || c < 0 || c >= cols || g[r][c] <= 0) {
+    return
+  }
+
   isDragging.value = true
   dragStartRow.value = r
   dragStartCol.value = c
@@ -1429,16 +1822,21 @@ function onTileTouchStart(e : TouchEvent, r : number, c : number) : void {
   dragPx.value = 0
 }
 
+function updateDragBounds(plan : PushPlan) : void {
+  if (plan.tileIndices.length > 0) {
+    const firstPos = plan.rayPositions[0]
+    const lastPos = plan.rayPositions[plan.tileIndices[plan.tileIndices.length - 1]]
+    dragMinR.value = Math.min(firstPos.row, lastPos.row)
+    dragMaxR.value = Math.max(firstPos.row, lastPos.row)
+    dragMinC.value = Math.min(firstPos.col, lastPos.col)
+    dragMaxC.value = Math.max(firstPos.col, lastPos.col)
+  }
+}
+
 function onBoardTouchMove(e : TouchEvent) : void {
   if (!isDragging.value || e.touches.length == 0) {
     return
   }
-  // 8ms 节流精准对齐 120Hz 高刷屏帧预算（8.33ms），极速跟手不丢帧
-  const now = Date.now()
-  if (dragLocked.value && (now - lastTouchMoveAt) < 8) {
-    return
-  }
-  lastTouchMoveAt = now
 
   const t = e.touches[0]
   const dx = t.clientX - dragStartX.value
@@ -1460,19 +1858,12 @@ function onBoardTouchMove(e : TouchEvent) : void {
       dr = dy > 0 ? 1 : -1
     }
     dragLocked.value = true
+    choiceTargets.value = []
     const plan = buildPushPlan(grid.value, dragStartRow.value, dragStartCol.value, dr, dc)
     activePlan.value = plan
     dragDirR.value = dr
     dragDirC.value = dc
-
-    if (plan.tileIndices.length > 0) {
-      const firstPos = plan.rayPositions[0]
-      const lastPos = plan.rayPositions[plan.tileIndices[plan.tileIndices.length - 1]]
-      dragMinR.value = Math.min(firstPos.row, lastPos.row)
-      dragMaxR.value = Math.max(firstPos.row, lastPos.row)
-      dragMinC.value = Math.min(firstPos.col, lastPos.col)
-      dragMaxC.value = Math.max(firstPos.col, lastPos.col)
-    }
+    updateDragBounds(plan)
   }
 
   const plan = activePlan.value
@@ -1515,56 +1906,93 @@ function handleTapTile(r : number, c : number) : void {
 
   const clickedType = grid.value[r][c]
 
-  // 1. 若已选中另一块且满足同行/同列无遮挡直连（含多相邻自选配对） -> 立即消除
+  // 1. 若已选中另一块：
+  //    a) 再次点击自己且正处于多选状态 -> 取消多选聚光灯
+  //    b) 点击了与之同行/同列无遮挡直连的同款 -> 清除多选并线性吸附撞向对方消除！
   const sel = selectedPos.value
+  if (sel != null && sel.row == r && sel.col == c && choiceTargets.value.length > 0) {
+    choiceTargets.value = []
+    selectedPos.value = null
+    hintBanner.value = ''
+    playSfx('tap')
+    return
+  }
   if (sel != null && (sel.row != r || sel.col != c) && canDirectMatch(grid.value, sel.row, sel.col, r, c)) {
-    stopWobbleTimer()
-    wobbleTypeId.value = 0
-    wobbleAngle.value = 0
-    pushUndoSnapshot()
-    const next = cloneGrid(grid.value)
-    next[sel.row][sel.col] = 0
-    next[r][c] = 0
-    grid.value = next
-    steps.value += 1
-    triggerMatchEffects(sel, { row: r, col: c }, clickedType)
-    checkPostMoveState()
+    choiceTargets.value = []
+    triggerMagneticCollideEliminate(r, c, sel, false)
     return
   }
 
-  // 2. 检查上下左右紧邻同款：仅当唯一 1 个相邻同款时单击直接秒消
-  const adjs = findAllAdjacentIdenticalNeighbors(grid.value, r, c)
-  if (adjs.length == 1) {
-    stopWobbleTimer()
-    wobbleTypeId.value = 0
-    wobbleAngle.value = 0
-    pushUndoSnapshot()
-    const next = cloneGrid(grid.value)
-    next[r][c] = 0
-    next[adjs[0].row][adjs[0].col] = 0
-    grid.value = next
-    steps.value += 1
-    triggerMatchEffects({ row: r, col: c }, adjs[0], clickedType)
-    checkPostMoveState()
+  // 2. 检查上下左右 4 个方向无遮挡直连同款（含紧邻与隔空格直连）：
+  const directMatches = findAllDirectMatches(grid.value, r, c)
+  if (directMatches.length == 1) {
+    // 唯一 1 个直连可消同款 -> 直接线性吸附撞向对方消除！
+    choiceTargets.value = []
+    triggerMagneticCollideEliminate(r, c, directMatches[0], false)
     return
   }
 
-  // 3. 其余情况（非相邻，或有多个相邻同款待自选）：单击直接选中 + 震动并左右摇摆提示全盘同款！
+  if (directMatches.length >= 2) {
+    // 存在 2 个及以上可直接消除的同款（如 8 周围的 3、7、13、9）：
+    // 不再全盘摇晃远处不相关的砖块，而是用聚光灯只高亮这几个可直接消除的目标让用户自选！
+    stopWobbleTimer()
+    wobbleTypeId.value = 0
+    hintMove.value = null
+    selectedPos.value = { row: r, col: c }
+    choiceTargets.value = directMatches
+    hintBanner.value = `✨ 有 ${directMatches.length} 个可直接消除的同款，点高亮砖块选择消除哪一个！`
+    triggerHapticFeedback()
+    playSfx('tap')
+    return
+  }
+
+  // 3. 无直连可消同款：单击选中 + 震动摇摆提示全盘同款位置，方便观察规划！
+  choiceTargets.value = []
   selectedPos.value = { row: r, col: c }
   triggerSameTypeWobble(clickedType)
 }
 
-function onBoardTouchEnd() : void {
+function onBoardTouchEnd(e : TouchEvent) : void {
   if (!isDragging.value) {
     return
   }
   const sr = dragStartRow.value
   const sc = dragStartCol.value
-  const locked = dragLocked.value
-  const plan = activePlan.value
-  const offset = dragOffsetCells.value
+  const startX = dragStartX.value
+  const startY = dragStartY.value
+  let locked = dragLocked.value
+  let plan = activePlan.value
+  let offset = dragOffsetCells.value
+  let lastDx = dragLastDx.value
+  let lastDy = dragLastDy.value
+
+  // 兜底：若真机/体验版在快速滑动中丢失了 touchmove，直接从 touchend.changedTouches 计算完整滑动向量，确保 100% 能滑！
+  if (e != null && e.changedTouches != null && e.changedTouches.length > 0) {
+    const ct = e.changedTouches[0]
+    const endDx = ct.clientX - startX
+    const endDy = ct.clientY - startY
+    if (Math.abs(endDx) > Math.abs(lastDx)) lastDx = endDx
+    if (Math.abs(endDy) > Math.abs(lastDy)) lastDy = endDy
+    if (!locked && (Math.abs(endDx) >= 12 || Math.abs(endDy) >= 12)) {
+      let dr = 0
+      let dc = 0
+      if (Math.abs(endDx) >= Math.abs(endDy)) {
+        dc = endDx > 0 ? 1 : -1
+      } else {
+        dr = endDy > 0 ? 1 : -1
+      }
+      locked = true
+      plan = buildPushPlan(grid.value, sr, sc, dr, dc)
+      const rawPx = dr != 0 ? (endDy * dr) : (endDx * dc)
+      if (plan.maxSteps > 0 && rawPx > 0) {
+        const clampedPx = Math.min(plan.maxSteps * cellStep.value, rawPx)
+        offset = clampedPx / cellStep.value
+      }
+    }
+  }
+
   const swipePx = plan != null
-    ? (plan.dr != 0 ? (dragLastDy.value * plan.dr) : (dragLastDx.value * plan.dc))
+    ? (plan.dr != 0 ? (lastDy * plan.dr) : (lastDx * plan.dc))
     : 0
 
   resetDragState()
@@ -1578,42 +2006,42 @@ function onBoardTouchEnd() : void {
     return
   }
 
-  // 情况 1：有空位且推动 >= 1 格，先按整排推砖落位判定
   const moveSteps = Math.round(offset)
+
+  // 情况 1：有空位且推动 >= 1 格（如 12 向上滑到 2 的位置，且 2 到 5 路径无阻碍）
+  // 先让砖块落位到 2，再从 2 的位置匀速线性吸附飞向 5 相撞消除！
   if (plan.maxSteps > 0 && moveSteps >= 1) {
     const sim = simulateSlideMove(grid.value, plan, moveSteps)
     if (sim.matched && sim.partnerPos != null) {
-      const matchedType = sim.newGrid[sim.movedPos.row][sim.movedPos.col]
       pushUndoSnapshot()
-      sim.newGrid[sim.movedPos.row][sim.movedPos.col] = 0
-      sim.newGrid[sim.partnerPos.row][sim.partnerPos.col] = 0
       grid.value = sim.newGrid
-      steps.value += 1
-      triggerMatchEffects(sim.movedPos, sim.partnerPos, matchedType)
-      checkPostMoveState()
+      triggerMagneticCollideEliminate(sim.movedPos.row, sim.movedPos.col, sim.partnerPos, true)
       return
     }
   }
 
-  // 情况 2：紧贴着无空位（或同方向直连）的两个相同砖块，朝对方方向滑动直接消除！
+  // 情况 2：紧贴着或沿滑动方向直连无遮挡的同款砖块，滑动后直接线性吸附撞向对方消除！
   if (swipePx >= 12) {
     const directPartner = findDirectMatchInDirection(grid.value, sr, sc, plan.dr, plan.dc)
     if (directPartner != null) {
-      const matchedType = grid.value[sr][sc]
-      pushUndoSnapshot()
-      const next = cloneGrid(grid.value)
-      next[sr][sc] = 0
-      next[directPartner.row][directPartner.col] = 0
-      grid.value = next
-      steps.value += 1
-      triggerMatchEffects({ row: sr, col: sc }, directPartner, matchedType)
-      checkPostMoveState()
+      triggerMagneticCollideEliminate(sr, sc, directPartner, false)
       return
     }
   }
 
   if (moveSteps >= 1) {
     playSfx('bounce')
+  }
+}
+
+function onBoardTouchCancel(e : TouchEvent) : void {
+  if (!isDragging.value) {
+    return
+  }
+  if (dragLocked.value) {
+    onBoardTouchEnd(e)
+  } else {
+    resetDragState()
   }
 }
 
@@ -1752,7 +2180,16 @@ function executeProp(key : string) : void {
       selectedPos.value = null
       hintMove.value = null
       hintBanner.value = ''
+      // 延迟 260ms 异步落盘，避免 uni.setStorageSync 阻塞消除动画首帧导致掉帧
+  if (persistTimerId != 0) {
+    clearTimeout(persistTimerId)
+  }
+  persistTimerId = setTimeout(() => {
+    persistTimerId = 0
+    if (!isCleared.value) {
       persistCurrentProgress()
+    }
+  }, 260)
       uni.showToast({ title: '已撤回上一步 ↩️', icon: 'none' })
     }
     return
@@ -1764,8 +2201,11 @@ function executeProp(key : string) : void {
       uni.showToast({ title: '当前已无可行解，建议用【洗牌】哦', icon: 'none' })
       return
     }
+    triggerHapticFeedback()
     playSfx('prop')
     changePropCount('hint', -1)
+    selectedPos.value = null
+    choiceTargets.value = []
     hintMove.value = move
     hintBanner.value = move.desc
     return
@@ -1782,7 +2222,16 @@ function executeProp(key : string) : void {
     selectedPos.value = null
     hintMove.value = null
     hintBanner.value = ''
-    persistCurrentProgress()
+    // 延迟 260ms 异步落盘，避免 uni.setStorageSync 阻塞消除动画首帧导致掉帧
+  if (persistTimerId != 0) {
+    clearTimeout(persistTimerId)
+  }
+  persistTimerId = setTimeout(() => {
+    persistTimerId = 0
+    if (!isCleared.value) {
+      persistCurrentProgress()
+    }
+  }, 260)
     playCenterRippleIntro()
     uni.showToast({ title: '3D 水波纹重新洗牌 🔀', icon: 'none' })
     return
@@ -1900,6 +2349,10 @@ function goBack() : void {
     return
   }
 
+  if (persistTimerId != 0) {
+    clearTimeout(persistTimerId)
+    persistTimerId = 0
+  }
   persistCurrentProgress()
   stopTimer()
   stopPkPolling()
@@ -1919,53 +2372,78 @@ async function loadCloudMessages() : Promise<void> {
 }
 
 onLoad((options : OnLoadOptions) => {
-  const resumeFlag = options['resume']
-  if (typeof resumeFlag == 'string' && resumeFlag == '1') {
-    if (restoreSavedLevel()) {
-      loadCloudMessages()
+  try {
+    const resumeFlag = options['resume']
+    if (typeof resumeFlag == 'string' && resumeFlag == '1') {
+      if (restoreSavedLevel()) {
+        loadCloudMessages()
+        return
+      }
+    }
+
+    const m = options['mode']
+    const lv = options['level']
+    const parsedMode = typeof m == 'string' && (m as string).length > 0 ? (m as string) : 'free'
+
+    if (parsedMode == 'pk') {
+      const rCode = options['roomCode']
+      const rSeed = options['seed']
+      const opp = options['oppName']
+      pkRoomCode.value = typeof rCode == 'string' ? (rCode as string) : ''
+      pkOpponentName.value = typeof opp == 'string' && (opp as string).length > 0 ? decodeURIComponent(opp as string) : '好友'
+      let seedNum = 1314
+      if (typeof rSeed == 'string' && (rSeed as string).length > 0) {
+        const s = parseInt(rSeed as string)
+        if (!isNaN(s) && s > 0) seedNum = s
+      }
+      initLevel('pk', 1, seedNum, true)
       return
     }
-  }
 
-  const m = options['mode']
-  const lv = options['level']
-  const parsedMode = typeof m == 'string' && (m as string).length > 0 ? (m as string) : 'free'
-
-  if (parsedMode == 'pk') {
-    const rCode = options['roomCode']
-    const rSeed = options['seed']
-    const opp = options['oppName']
-    pkRoomCode.value = typeof rCode == 'string' ? (rCode as string) : ''
-    pkOpponentName.value = typeof opp == 'string' && (opp as string).length > 0 ? decodeURIComponent(opp as string) : '好友'
-    let seedNum = 1314
-    if (typeof rSeed == 'string' && (rSeed as string).length > 0) {
-      const s = parseInt(rSeed as string)
-      if (!isNaN(s) && s > 0) seedNum = s
+    let parsedLv = 1
+    if (typeof lv == 'string' && (lv as string).length > 0) {
+      const n = parseInt(lv as string)
+      if (!isNaN(n) && n >= 1) {
+        parsedLv = n
+      }
     }
-    initLevel('pk', 1, seedNum, true)
-    return
+    initLevel(parsedMode, parsedLv, 0, true)
+    loadCloudMessages()
+  } catch (e) {
+    console.error('game onLoad fallback:', e)
+    initLevel('free', 1, Date.now() % 100000, false)
   }
 
-  let parsedLv = 1
-  if (typeof lv == 'string' && (lv as string).length > 0) {
-    const n = parseInt(lv as string)
-    if (!isNaN(n) && n >= 1) {
-      parsedLv = n
+  // 安全兜底：确保加载遮罩绝不会在任何异常情况下卡住不消失
+  setTimeout(() => {
+    if (showLoadingOverlay.value) {
+      showLoadingOverlay.value = false
+      if (rippleWaveStep.value < 0) {
+        playCenterRippleIntro()
+      }
     }
-  }
-  initLevel(parsedMode, parsedLv, 0, true)
-  loadCloudMessages()
+  }, 1600)
+})
+
+onReady(() => {
+  measureBoardRect()
+  setTimeout(() => { measureBoardRect() }, 200)
 })
 
 onUnload(() => {
   if (isPkMode.value && !isCleared.value && !showPkResultModal.value && !showPkAbortedModal.value) {
     notifyLeavePkRoom()
   }
+  if (persistTimerId != 0) {
+    clearTimeout(persistTimerId)
+    persistTimerId = 0
+  }
   persistCurrentProgress()
   stopTimer()
   stopPkPolling()
   stopRippleTimer()
   stopWobbleTimer()
+  stopSnapAnim()
   if (loadingTimerId != 0) {
     clearTimeout(loadingTimerId)
     loadingTimerId = 0
@@ -2160,6 +2638,7 @@ onUnload(() => {
   flex: 1;
   align-items: center;
   justify-content: center;
+  touch-action: none;
 }
 
 .board-frame-cartoon {
@@ -2192,6 +2671,22 @@ onUnload(() => {
   background-color: #D9C4A1;
   border-radius: 10px;
   overflow: visible;
+  touch-action: none;
+}
+
+.board-touch-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  background-color: rgba(255, 255, 255, 0.001);
+  touch-action: none;
+}
+
+.board-touch-hidden {
+  display: none;
 }
 
 .slot-cell {
@@ -2206,10 +2701,13 @@ onUnload(() => {
   border-width: 1.5px;
   border-bottom-width: 4px;
   border-style: solid;
+  border-color: #1A1A1A;
   align-items: center;
   justify-content: center;
-  will-change: transform;
-  backface-visibility: hidden;
+}
+
+.brick-hidden {
+  opacity: 0;
 }
 
 .brick-ripple-anim {
@@ -2223,9 +2721,19 @@ onUnload(() => {
   border-color: #FF2E63;
   border-bottom-color: #B81D46;
   z-index: 25;
-  transition-property: transform;
-  transition-duration: 70ms;
-  transition-timing-function: ease-in-out;
+  animation-name: brickWobble;
+  animation-duration: 460ms;
+  animation-timing-function: ease-in-out;
+}
+
+@keyframes brickWobble {
+  0% { transform: rotate(0deg) scale(1); }
+  16% { transform: rotate(-14deg) scale(1.08); }
+  34% { transform: rotate(14deg) scale(1.08); }
+  52% { transform: rotate(-10deg) scale(1.06); }
+  70% { transform: rotate(10deg) scale(1.04); }
+  86% { transform: rotate(-5deg) scale(1.02); }
+  100% { transform: rotate(0deg) scale(1); }
 }
 
 .brick-wave-crest {
@@ -2239,21 +2747,160 @@ onUnload(() => {
 }
 
 .brick-hint {
+  border-width: 2.5px;
+  border-color: #FF2E63;
+  border-bottom-color: #B81D46;
+  z-index: 28;
+  animation-name: hintPulse;
+  animation-duration: 760ms;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.brick-dimmed {
+  opacity: 0.36;
+}
+
+@keyframes hintPulse {
+  0% { transform: scale(1.05) translateY(0px); }
+  50% { transform: scale(1.16) translateY(-4px); }
+  100% { transform: scale(1.05) translateY(0px); }
+}
+
+.hint-overlay-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  z-index: 32;
+  overflow: visible;
+}
+
+.hint-halo-ring {
+  position: absolute;
+  border-radius: 10px;
+  border-width: 3px;
+  border-style: solid;
+  pointer-events: none;
+  animation-name: hintHaloPulse;
+  animation-duration: 760ms;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.hint-halo-from {
+  border-color: #FFD166;
+  background-color: rgba(255, 209, 102, 0.22);
+}
+
+.hint-halo-to {
+  border-color: #FF2E63;
+  background-color: rgba(255, 46, 99, 0.16);
+}
+
+@keyframes hintHaloPulse {
+  0% { transform: scale(1); opacity: 0.95; }
+  50% { transform: scale(1.16); opacity: 0.55; }
+  100% { transform: scale(1); opacity: 0.95; }
+}
+
+.hint-landing-box {
+  position: absolute;
+  border-radius: 8px;
+  border-width: 2.5px;
+  border-style: dashed;
   border-color: #10B981;
-  border-bottom-color: #047857;
+  background-color: rgba(16, 185, 129, 0.28);
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.hint-landing-text {
+  font-size: 10px;
+  font-weight: bold;
+  color: #065F46;
+}
+
+.hint-action-badge {
+  position: absolute;
+  padding-top: 3px;
+  padding-bottom: 3px;
+  padding-left: 8px;
+  padding-right: 8px;
+  border-radius: 99px;
+  background-color: #FF2E63;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #FFFFFF;
+  z-index: 36;
+  pointer-events: none;
+  animation-name: hintBadgeBounce;
+  animation-duration: 700ms;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+}
+
+.hint-action-badge-text {
+  font-size: 11px;
+  font-weight: bold;
+  color: #FFFFFF;
+}
+
+@keyframes hintBadgeBounce {
+  0% { transform: translateY(0px); }
+  50% { transform: translateY(-4px); }
+  100% { transform: translateY(0px); }
 }
 
 .brick-dragging {
   transition-duration: 0ms;
 }
 
+.brick-magnetic-snap {
+  z-index: 30;
+  border-color: #FF2E63;
+  border-bottom-color: #B81D46;
+  transition-property: transform;
+  transition-timing-function: linear;
+}
+
+.brick-snap-1 {
+  transition-duration: 58ms;
+}
+
+.brick-snap-2 {
+  transition-duration: 82ms;
+}
+
+.brick-snap-3 {
+  transition-duration: 105ms;
+}
+
+.brick-snap-4 {
+  transition-duration: 130ms;
+}
+
+.brick-magnet-target {
+  z-index: 22;
+  border-color: #FF2E63;
+  border-bottom-color: #B81D46;
+  transition-property: transform;
+  transition-duration: 110ms;
+  transition-timing-function: ease-out;
+}
+
 .brick-icon {
   line-height: 28px;
+  pointer-events: none;
 }
 
 .brick-img {
   width: 92%;
   height: 92%;
+  pointer-events: none;
 }
 
 .burst-ring {
@@ -2498,6 +3145,7 @@ onUnload(() => {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 990;
   background-color: #34D37B;
   justify-content: center;
   align-items: center;
@@ -2594,6 +3242,7 @@ onUnload(() => {
   left: 0;
   right: 0;
   bottom: 0;
+  z-index: 999;
   background-color: rgba(15, 23, 42, 0.65);
   justify-content: center;
   align-items: center;

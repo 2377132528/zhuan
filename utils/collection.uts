@@ -43,36 +43,126 @@ export type RecordRewardResult = {
   totalFragments : number
 }
 
-// 24 种默认基础砖块（参考官方图4、图5、图6：田园蔬果、农场、咖啡甜品风）
+/**
+ * 获取砖块对应的自定义高清图片路径（软萌贴纸 c01~c36、Jellycat j01~j18、星星人 s01~s15、奶油小熊 k01~k29、Q版麻将 m01~m35）
+ */
+export function getBrickImagePath(id : string) : string {
+  if (id.startsWith('c') || id.startsWith('j') || id.startsWith('s') || id.startsWith('k')) {
+    return `/static/cute/${id}.png`
+  }
+  if (id.startsWith('m')) {
+    return `/static/mahjong/${id}.png`
+  }
+  return ''
+}
+
+// 24 种默认基础砖块（周宝专属：韩系奶油手绘萌宠 + 3D 黏土甜品小吃 + Jellycat 毛绒美食）
 const DEFAULT_BRICKS : BrickStyleItem[] = [
-  { id: 'b01', name: '青青草', icon: '🌿', bg: '#ECFCCB', border: '#84CC16', isDefault: true },
-  { id: 'b02', name: '胡萝卜', icon: '🥕', bg: '#FFEDD5', border: '#FB923C', isDefault: true },
-  { id: 'b03', name: '甜玉米', icon: '🌽', bg: '#FEF9C3', border: '#EAB308', isDefault: true },
-  { id: 'b04', name: '小树桩', icon: '🪵', bg: '#F5E6D3', border: '#B47B48', isDefault: true },
-  { id: 'b05', name: '大白菜', icon: '🥬', bg: '#DCFCE7', border: '#4ADE80', isDefault: true },
-  { id: 'b06', name: '毛线球', icon: '🧶', bg: '#FCE7F3', border: '#F472B6', isDefault: true },
-  { id: 'b07', name: '金铃铛', icon: '🔔', bg: '#FEF3C7', border: '#F59E0B', isDefault: true },
-  { id: 'b08', name: '小篝火', icon: '🔥', bg: '#FEE2E2', border: '#EF4444', isDefault: true },
-  { id: 'b09', name: '红番茄', icon: '🍅', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
-  { id: 'b10', name: '绿豌豆', icon: '🫛', bg: '#E7F9D7', border: '#65A30D', isDefault: true },
-  { id: 'b11', name: '紫茄子', icon: '🍆', bg: '#F3E8FF', border: '#A855F7', isDefault: true },
-  { id: 'b12', name: '黄彩椒', icon: '🫑', bg: '#FEF08A', border: '#CA8A04', isDefault: true },
-  { id: 'b13', name: '烤香肠', icon: '🌭', bg: '#FFEDD5', border: '#EA580C', isDefault: true },
-  { id: 'b14', name: '大鸡腿', icon: '🍗', bg: '#FEF3C7', border: '#D97706', isDefault: true },
-  { id: 'b15', name: '红辣椒', icon: '🌶️', bg: '#FEE2E2', border: '#DC2626', isDefault: true },
-  { id: 'b16', name: '西兰花', icon: '🥦', bg: '#D1FAE5', border: '#10B981', isDefault: true },
-  { id: 'b17', name: '白蘑菇', icon: '🍄', bg: '#FFF1F2', border: '#FB7185', isDefault: true },
-  { id: 'b18', name: '小南瓜', icon: '🎃', bg: '#FFEDD5', border: '#F97316', isDefault: true },
-  { id: 'b19', name: '热咖啡', icon: '☕', bg: '#EFE6DD', border: '#8D6E63', isDefault: true },
-  { id: 'b20', name: '小蛋糕', icon: '🍰', bg: '#FFE4EC', border: '#EC4899', isDefault: true },
-  { id: 'b21', name: '甜甜圈', icon: '🍩', bg: '#FCE7F3', border: '#DB2777', isDefault: true },
-  { id: 'b22', name: '小曲奇', icon: '🍪', bg: '#FDE68A', border: '#B45309', isDefault: true },
-  { id: 'b23', name: '牛奶盒', icon: '🥛', bg: '#E0F2FE', border: '#38BDF8', isDefault: true },
-  { id: 'b24', name: '珍珠奶茶', icon: '🧋', bg: '#F5E8D7', border: '#A16207', isDefault: true }
+  { id: 'c01', name: '蝴蝶结熊', icon: '🧸', bg: '#FFF9F2', border: '#E8B896', isDefault: true },
+  { id: 'c02', name: '波点比熊', icon: '🐶', bg: '#FFF5F7', border: '#F48FB1', isDefault: true },
+  { id: 'c03', name: '粉红兔兔', icon: '🐰', bg: '#FFF0F5', border: '#F06292', isDefault: true },
+  { id: 'c04', name: '苹果熊猫', icon: '🐼', bg: '#F8FAFC', border: '#94A3B8', isDefault: true },
+  { id: 'c05', name: '鸭鸭水豚', icon: '🦫', bg: '#FEF7EC', border: '#D49A6A', isDefault: true },
+  { id: 'c06', name: '苹果企鹅', icon: '🐧', bg: '#F1F5F9', border: '#64748B', isDefault: true },
+  { id: 'c07', name: '香蕉小象', icon: '🐘', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 'c08', name: '小鱼三花', icon: '🐱', bg: '#FFF7ED', border: '#FB923C', isDefault: true },
+  { id: 'c09', name: '贝雷绵羊', icon: '🐑', bg: '#F0FDF4', border: '#4ADE80', isDefault: true },
+  { id: 'c10', name: '毛线粉猪', icon: '🐷', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 'c11', name: '微笑柴犬', icon: '🐕', bg: '#FFFBEB', border: '#F59E0B', isDefault: true },
+  { id: 'c12', name: '睡帽考拉', icon: '🐨', bg: '#EEF2FF', border: '#818CF8', isDefault: true },
+  { id: 'c13', name: '星星狐狸', icon: '🦊', bg: '#FFF4E6', border: '#FB923C', isDefault: true },
+  { id: 'c14', name: '草莓小熊', icon: '🐻', bg: '#FFF5F5', border: '#F87171', isDefault: true },
+  { id: 'c15', name: '皇冠小狮', icon: '🦁', bg: '#FEF9C3', border: '#EAB308', isDefault: true },
+  { id: 'c16', name: '派对花狗', icon: '🐾', bg: '#FFF1F2', border: '#FB7185', isDefault: true },
+  { id: 'c17', name: '菠萝小猴', icon: '🐵', bg: '#FEF3C7', border: '#D97706', isDefault: true },
+  { id: 'c18', name: '眼罩萌妹', icon: '👧', bg: '#FCE7F3', border: '#EC4899', isDefault: true },
+  { id: 'c19', name: '小熊煎蛋', icon: '🍳', bg: '#FFFBEB', border: '#F59E0B', isDefault: true },
+  { id: 'c20', name: '草莓糖葫', icon: '🍓', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
+  { id: 'c21', name: '猫爪雪糕', icon: '🍦', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 'c22', name: '微笑包子', icon: '🥟', bg: '#FFFDF7', border: '#D6B89C', isDefault: true },
+  { id: 'c23', name: '乖巧饺子', icon: '🥟', bg: '#FEFCE8', border: '#D4B46A', isDefault: true },
+  { id: 'c24', name: '黑糖波霸', icon: '🧋', bg: '#FAF3EB', border: '#B48356', isDefault: true }
 ]
 
-// 76 种可解锁限定可爱砖块（加上 24 种默认 = 100 种完整砖块图鉴！）
+// 扩展 12 款周宝专属软萌贴纸（c25~c36 默认全解锁，支撑高难 35 种同屏纯正软萌贴纸） + 其余图鉴
 const UNLOCKABLE_BRICKS : BrickStyleItem[] = [
+  { id: 'c25', name: '毛绒吐司', icon: '🍞', bg: '#FEF6EB', border: '#D49A6A', isDefault: true },
+  { id: 'c26', name: '开心薯条', icon: '🍟', bg: '#FEF2F2', border: '#EF4444', isDefault: true },
+  { id: 'c27', name: '闪亮可颂', icon: '🥐', bg: '#FFF7ED', border: '#EA580C', isDefault: true },
+  { id: 'c28', name: '爱心蛋糕', icon: '🎂', bg: '#FDF2F8', border: '#EC4899', isDefault: true },
+  { id: 'c29', name: '甜心猫糕', icon: '🍰', bg: '#FFF5F7', border: '#FB7185', isDefault: true },
+  { id: 'c30', name: '薄荷树莓', icon: '🧁', bg: '#ECFDF5', border: '#34D399', isDefault: true },
+  { id: 'c31', name: '猫咪华夫', icon: '🧇', bg: '#FEF3C7', border: '#D97706', isDefault: true },
+  { id: 'c32', name: '猫猫甜筒', icon: '🍨', bg: '#FFF0F6', border: '#F472B6', isDefault: true },
+  { id: 'c33', name: '流心曲奇', icon: '🍪', bg: '#FAF0E6', border: '#B47B48', isDefault: true },
+  { id: 'c34', name: '小熊热狗', icon: '🌭', bg: '#FFF7ED', border: '#F97316', isDefault: true },
+  { id: 'c35', name: '眼镜虾寿', icon: '🍣', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 'c36', name: '可可熊糕', icon: '🍫', bg: '#F5ECE6', border: '#8D5B4C', isDefault: true },
+  // Jellycat 毛绒玩偶美食/萌物系列（前 9 款取自原图 + 后 9 款同画风补齐，共 18 款）
+  { id: 'j01', name: '毛绒草莓塔', icon: '🍓', bg: '#FFF5F7', border: '#FB7185', isDefault: true },
+  { id: 'j02', name: '毛绒薯条', icon: '🍟', bg: '#FEF2F2', border: '#EF4444', isDefault: true },
+  { id: 'j03', name: '毛绒泡芙塔', icon: '🧁', bg: '#FFFBEB', border: '#F59E0B', isDefault: true },
+  { id: 'j04', name: '毛绒炸鸡腿', icon: '🍗', bg: '#FFEDD5', border: '#D97706', isDefault: true },
+  { id: 'j05', name: '毛绒吐司', icon: '🍞', bg: '#FEF6EB', border: '#D49A6A', isDefault: true },
+  { id: 'j06', name: '眼镜虾寿司', icon: '🍣', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 'j07', name: '毛绒意面饺', icon: '🥟', bg: '#FEFCE8', border: '#CA8A04', isDefault: true },
+  { id: 'j08', name: '毛绒肉桂卷', icon: '🥨', bg: '#FAF0E6', border: '#B47B48', isDefault: true },
+  { id: 'j09', name: '毛绒千层', icon: '🍰', bg: '#FFFDF7', border: '#D49A6A', isDefault: true },
+  { id: 'j10', name: '毛绒牛油果', icon: '🥑', bg: '#ECFCCB', border: '#65A30D', isDefault: true },
+  { id: 'j11', name: '毛绒咖啡杯', icon: '☕', bg: '#FAF3EB', border: '#A16207', isDefault: true },
+  { id: 'j12', name: '毛绒可颂', icon: '🥐', bg: '#FFF7ED', border: '#EA580C', isDefault: true },
+  { id: 'j13', name: '毛绒甜甜圈', icon: '🍩', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 'j14', name: '毛绒云朵', icon: '☁️', bg: '#F0F9FF', border: '#7DD3FC', isDefault: true },
+  { id: 'j15', name: '毛绒大草莓', icon: '🍓', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
+  { id: 'j16', name: '毛绒仙人掌', icon: '🌵', bg: '#DCFCE7', border: '#22C55E', isDefault: true },
+  { id: 'j17', name: '毛绒太阳', icon: '☀️', bg: '#FEF9C3', border: '#EAB308', isDefault: true },
+  { id: 'j18', name: '毛绒水煮蛋', icon: '🥚', bg: '#FFFDF7', border: '#F59E0B', isDefault: true },
+  // 星星人 Twinkle 原版画风系列（前 6 款取自原图 + 后 9 款原版画风补齐，共 15 款）
+  { id: 's01', name: '围巾星星人', icon: '⭐', bg: '#FEF2F2', border: '#EF4444', isDefault: true },
+  { id: 's02', name: '吐司星星人', icon: '🍞', bg: '#FFF7ED', border: '#F97316', isDefault: true },
+  { id: 's03', name: '蜡烛星星人', icon: '🕯️', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 's04', name: '旅行星星人', icon: '🧳', bg: '#ECFDF5', border: '#10B981', isDefault: true },
+  { id: 's05', name: '大厨星星人', icon: '👨‍🍳', bg: '#FFF5F7', border: '#FB7185', isDefault: true },
+  { id: 's06', name: '泡泡糖星人', icon: '🫧', bg: '#FCE7F3', border: '#EC4899', isDefault: true },
+  { id: 's07', name: '抱月星星人', icon: '🌙', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 's08', name: '茶杯星星人', icon: '☕', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 's09', name: '棒棒糖星人', icon: '🍭', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
+  { id: 's10', name: '雨衣星星人', icon: '☂️', bg: '#ECFEFF', border: '#06B6D4', isDefault: true },
+  { id: 's11', name: '兔耳星星人', icon: '🐰', bg: '#FFF7ED', border: '#FB923C', isDefault: true },
+  { id: 's12', name: '云枕星星人', icon: '☁️', bg: '#F0F9FF', border: '#38BDF8', isDefault: true },
+  { id: 's13', name: '读书星星人', icon: '📖', bg: '#FEFCE8', border: '#EAB308', isDefault: true },
+  { id: 's14', name: '礼盒星星人', icon: '🎁', bg: '#FEE2E2', border: '#EF4444', isDefault: true },
+  { id: 's15', name: '皇冠星星人', icon: '👑', bg: '#FEF9C3', border: '#D97706', isDefault: true },
+  // 奶油小熊完整身体系列（前 11 款取自原图 + 后 18 款同画风补齐，共 29 款，默认全解锁）
+  { id: 'k01', name: '小花奶油熊', icon: '🐻', bg: '#FFFDF7', border: '#E2B887', isDefault: true },
+  { id: 'k02', name: '草莓T恤熊', icon: '🍓', bg: '#FFF5F7', border: '#F48FB1', isDefault: true },
+  { id: 'k03', name: '雨衣波点熊', icon: '🧥', bg: '#F8FAFC', border: '#94A3B8', isDefault: true },
+  { id: 'k04', name: '卷发背带熊', icon: '🪮', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 'k05', name: '遛狗卫衣熊', icon: '🐶', bg: '#FFF9F2', border: '#D49A6A', isDefault: true },
+  { id: 'k06', name: '草莓帽裙熊', icon: '🍰', bg: '#FFF0F5', border: '#FB7185', isDefault: true },
+  { id: 'k07', name: '原味毛绒熊', icon: '🧸', bg: '#FEF6EB', border: '#C99663', isDefault: true },
+  { id: 'k08', name: '抱娃礼服熊', icon: '🎀', bg: '#F1F5F9', border: '#64748B', isDefault: true },
+  { id: 'k09', name: '蓬蓬纱裙熊', icon: '🩰', bg: '#FFFDF9', border: '#E8B896', isDefault: true },
+  { id: 'k10', name: '黑裙发带熊', icon: '🖤', bg: '#F8FAFC', border: '#475569', isDefault: true },
+  { id: 'k11', name: '粉裙拎包熊', icon: '👜', bg: '#FDF2F8', border: '#F472B6', isDefault: true },
+  { id: 'k12', name: '水手贝雷熊', icon: '⚓', bg: '#EFF6FF', border: '#60A5FA', isDefault: true },
+  { id: 'k13', name: '鸭鸭雨衣熊', icon: '🐥', bg: '#FEFCE8', border: '#EAB308', isDefault: true },
+  { id: 'k14', name: '草莓睡衣熊', icon: '🛏️', bg: '#FFF0F5', border: '#F472B6', isDefault: true },
+  { id: 'k15', name: '紫衣奶茶熊', icon: '🧋', bg: '#FAF5FF', border: '#A855F7', isDefault: true },
+  { id: 'k16', name: '大厨蛋糕熊', icon: '🧁', bg: '#FFFBEB', border: '#F59E0B', isDefault: true },
+  { id: 'k17', name: '兔耳背带熊', icon: '🐰', bg: '#FDF2F8', border: '#EC4899', isDefault: true },
+  { id: 'k18', name: '薄荷雏菊熊', icon: '🌼', bg: '#ECFDF5', border: '#34D399', isDefault: true },
+  { id: 'k19', name: '红条针织熊', icon: '🧶', bg: '#FEF2F2', border: '#F87171', isDefault: true },
+  { id: 'k20', name: '皇冠公主熊', icon: '👑', bg: '#FFF7ED', border: '#FB923C', isDefault: true },
+  { id: 'k21', name: '粉嫩芭蕾熊', icon: '🩰', bg: '#FCE7F3', border: '#F472B6', isDefault: true },
+  { id: 'k22', name: '围巾耳罩熊', icon: '🧣', bg: '#FAF3EB', border: '#B47B48', isDefault: true },
+  { id: 'k23', name: '牛仔背包熊', icon: '🎒', bg: '#EFF6FF', border: '#3B82F6', isDefault: true },
+  { id: 'k24', name: '小蜜蜂熊', icon: '🐝', bg: '#FEF9C3', border: '#CA8A04', isDefault: true },
+  { id: 'k25', name: '草帽雪糕熊', icon: '🍦', bg: '#FFFBEB', border: '#F59E0B', isDefault: true },
+  { id: 'k26', name: '眼镜读书熊', icon: '📖', bg: '#FAF6F0', border: '#B48356', isDefault: true },
+  { id: 'k27', name: '猫耳卫衣熊', icon: '🐱', bg: '#FFF0F6', border: '#EC4899', isDefault: true },
+  { id: 'k28', name: '抱星睡衣熊', icon: '⭐', bg: '#F0F9FF', border: '#38BDF8', isDefault: true },
+  { id: 'k29', name: '樱桃红结熊', icon: '🍒', bg: '#FFE4E6', border: '#F43F5E', isDefault: true },
   // 水果乐园
   { id: 'u01', name: '甜草莓', icon: '🍓', bg: '#FFE4E8', border: '#FB7185', isDefault: false },
   { id: 'u02', name: '水蜜桃', icon: '🍑', bg: '#FFEFE5', border: '#FDBA74', isDefault: false },
@@ -364,20 +454,31 @@ export function loadCollectionState() : CollectionState {
           unlockedBricks.push(String(rawUnlocked[i]))
         }
       }
-      // 确保 24 个默认砖块始终在已解锁列表里
-      for (let i = 0; i < defaultIds.length; i++) {
-        if (unlockedBricks.indexOf(defaultIds[i]) < 0) {
-          unlockedBricks.push(defaultIds[i])
+      // 确保 36 个周宝专属软萌贴纸（c01~c36）始终在已解锁列表里
+      for (let i = 0; i < ALL_BRICK_CATALOG.length; i++) {
+        const bk = ALL_BRICK_CATALOG[i]
+        if (bk.isDefault && unlockedBricks.indexOf(bk.id) < 0) {
+          unlockedBricks.push(bk.id)
         }
       }
 
       const slots : string[] = []
       const rawSlots = obj.getArray('activeSlots')
+      let needUpgradeToCute = false
       if (rawSlots != null && rawSlots.length >= 24) {
-        for (let i = 0; i < 24; i++) {
-          slots.push(String(rawSlots[i]))
+        const firstId = String(rawSlots[0])
+        // 自动把旧版 emoji 默认槽位无缝升级为新版软萌贴纸（保留 c/j/s/k/m 高清图套装不覆盖）
+        if (!firstId.startsWith('c') && !firstId.startsWith('j') && !firstId.startsWith('s') && !firstId.startsWith('k') && !firstId.startsWith('m')) {
+          needUpgradeToCute = true
+        } else {
+          for (let i = 0; i < 24; i++) {
+            slots.push(String(rawSlots[i]))
+          }
         }
       } else {
+        needUpgradeToCute = true
+      }
+      if (needUpgradeToCute) {
         for (let i = 0; i < defaultIds.length; i++) {
           slots.push(defaultIds[i])
         }
@@ -449,14 +550,25 @@ export function getActiveBoardBricks(state : CollectionState) : BrickStyleItem[]
     list.push(b)
     usedIds.add(b.id)
   }
-  // 若当前启用麻将套装，优先用剩余麻将牌补齐到 35 张，确保高难满盘 100% 纯正麻将！
-  const isMahjongMode = ids.length > 0 && ids[0].startsWith('m')
-  if (isMahjongMode) {
+  // 优先用同系列高清贴纸补齐到 35 张，确保高难满盘 100% 风格统一！
+  const firstId = ids.length > 0 ? ids[0] : ''
+  if (firstId.startsWith('m') || firstId.startsWith('c') || firstId.startsWith('j') || firstId.startsWith('s') || firstId.startsWith('k')) {
+    const prefix = firstId.substring(0, 1)
     for (let i = 0; i < ALL_BRICK_CATALOG.length && list.length < 35; i++) {
       const cand = ALL_BRICK_CATALOG[i]
-      if (cand.id.startsWith('m') && !usedIds.has(cand.id)) {
+      if (cand.id.startsWith(prefix) && !usedIds.has(cand.id)) {
         list.push(cand)
         usedIds.add(cand.id)
+      }
+    }
+    // Jellycat / 星星人 / 奶油小熊 超过 24 种高难时，用其余同画风高清贴纸（k/j/s/c）补齐到 35 张，绝不混入旧 emoji
+    if (prefix == 'j' || prefix == 's' || prefix == 'k') {
+      for (let i = 0; i < ALL_BRICK_CATALOG.length && list.length < 35; i++) {
+        const cand = ALL_BRICK_CATALOG[i]
+        if ((cand.id.startsWith('k') || cand.id.startsWith('j') || cand.id.startsWith('s') || cand.id.startsWith('c')) && !usedIds.has(cand.id)) {
+          list.push(cand)
+          usedIds.add(cand.id)
+        }
       }
     }
   }
@@ -490,23 +602,23 @@ export function applyPresetThemeToSlots(themeId : string) : CollectionState {
   const state = loadCollectionState()
   let preset : string[] = getDefaultActiveSlotIds()
 
-  if (themeId == 'fruit') {
+  if (themeId == 'cute' || themeId == 'fruit') {
     preset = [
-      'u01', 'u02', 'u03', 'u04', 'u05', 'u06', 'u07', 'u08',
-      'u09', 'u10', 'u11', 'u12', 'u13', 'u14', 'u15', 'u16',
-      'b02', 'b03', 'b09', 'b10', 'b11', 'b12', 'b16', 'b18'
+      'c01', 'c02', 'c03', 'c04', 'c05', 'c06', 'c07', 'c08',
+      'c09', 'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16',
+      'c17', 'c18', 'c19', 'c20', 'c21', 'c22', 'c23', 'c24'
     ]
   } else if (themeId == 'animal') {
     preset = [
-      'u41', 'u42', 'u43', 'u44', 'u45', 'u46', 'u47', 'u48',
-      'u49', 'u50', 'u51', 'u52', 'u53', 'u54', 'u55', 'u56',
-      'u57', 'u58', 'u59', 'u60', 'u61', 'u62', 'b01', 'b06'
+      'c01', 'c02', 'c03', 'c04', 'c05', 'c06', 'c07', 'c08',
+      'c09', 'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16',
+      'c17', 'c18', 'c25', 'c26', 'c28', 'c29', 'c32', 'c35'
     ]
   } else if (themeId == 'dessert') {
     preset = [
-      'u17', 'u18', 'u19', 'u20', 'u21', 'u22', 'u23', 'u24',
-      'u25', 'u26', 'u27', 'u28', 'u29', 'u30', 'u31', 'u32',
-      'b19', 'b20', 'b21', 'b22', 'b23', 'b24', 'u40', 'u33'
+      'c19', 'c20', 'c21', 'c22', 'c23', 'c24', 'c25', 'c26',
+      'c27', 'c28', 'c29', 'c30', 'c31', 'c32', 'c33', 'c34',
+      'c35', 'c36', 'c01', 'c02', 'c03', 'c08', 'c14', 'c18'
     ]
   } else if (themeId == 'classic') {
     preset = [
@@ -514,11 +626,29 @@ export function applyPresetThemeToSlots(themeId : string) : CollectionState {
       'm09', 'm10', 'm11', 'm12', 'm13', 'm14', 'm15', 'm16',
       'm17', 'm18', 'm19', 'm20', 'm21', 'm22', 'm23', 'm24'
     ]
+  } else if (themeId == 'jellycat') {
+    preset = [
+      'j01', 'j02', 'j03', 'j04', 'j05', 'j06', 'j07', 'j08',
+      'j09', 'j10', 'j11', 'j12', 'j13', 'j14', 'j15', 'j16',
+      'j17', 'j18', 'c19', 'c20', 'c21', 'c28', 'c29', 'c32'
+    ]
+  } else if (themeId == 'starkid') {
+    preset = [
+      's01', 's02', 's03', 's04', 's05', 's06', 's07', 's08',
+      's09', 's10', 's11', 's12', 's13', 's14', 's15', 'j01',
+      'j02', 'j05', 'j06', 'c01', 'c02', 'c03', 'c08', 'c14'
+    ]
+  } else if (themeId == 'creambear') {
+    preset = [
+      'k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07', 'k08',
+      'k09', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16',
+      'k17', 'k18', 'k19', 'k20', 'k21', 'k22', 'k23', 'k24'
+    ]
   } else if (themeId == 'qstyle') {
     preset = [
-      'q01', 'q02', 'q03', 'q04', 'q05', 'q06', 'q07', 'q08',
-      'q09', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16',
-      'q17', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23', 'q24'
+      'c28', 'c29', 'c30', 'c31', 'c32', 'c33', 'c34', 'c35',
+      'c36', 'c01', 'c03', 'c05', 'c07', 'c09', 'c11', 'c13',
+      'c15', 'c17', 'c19', 'c21', 'c23', 'c25', 'c27', 'c18'
     ]
   }
 

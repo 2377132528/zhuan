@@ -18,8 +18,8 @@ export type BrickTheme = {
 export const BRICK_THEMES : BrickTheme[] = [
   {
     id: 'fruit',
-    name: '甜蜜水果',
-    preview: '🍓',
+    name: '软萌全套',
+    preview: '🧸',
     tiles: [
       { icon: '🍓', bg: '#FFE8EE', border: '#FFB3C6' },
       { icon: '🍑', bg: '#FFEFE5', border: '#FFC2A3' },
@@ -41,8 +41,8 @@ export const BRICK_THEMES : BrickTheme[] = [
   },
   {
     id: 'animal',
-    name: '软萌动物',
-    preview: '🐱',
+    name: '手绘萌宠',
+    preview: '🐶',
     tiles: [
       { icon: '🐱', bg: '#FFF1E2', border: '#FFC48C' },
       { icon: '🐶', bg: '#F7EFE6', border: '#D9BC9E' },
@@ -64,8 +64,8 @@ export const BRICK_THEMES : BrickTheme[] = [
   },
   {
     id: 'dessert',
-    name: '甜品下午茶',
-    preview: '🍰',
+    name: '黏土甜品',
+    preview: '🎂',
     tiles: [
       { icon: '🍰', bg: '#FFEBF0', border: '#FFB3C6' },
       { icon: '🧁', bg: '#F6ECFF', border: '#D3B2FA' },
@@ -83,6 +83,30 @@ export const BRICK_THEMES : BrickTheme[] = [
       { icon: '🍡', bg: '#EFF9EC', border: '#AEE0A3' },
       { icon: '🍦', bg: '#EAF5FF', border: '#A5D3FF' },
       { icon: '🥧', bg: '#FBECE2', border: '#E6B79A' }
+    ]
+  },
+  {
+    id: 'creambear',
+    name: '奶油小熊',
+    preview: '🐻',
+    tiles: [
+      { icon: '🐻', bg: '#FFFDF7', border: '#E2B887' }
+    ]
+  },
+  {
+    id: 'jellycat',
+    name: 'Jellycat毛绒',
+    preview: '🍓',
+    tiles: [
+      { icon: '🍓', bg: '#FFF5F7', border: '#FB7185' }
+    ]
+  },
+  {
+    id: 'starkid',
+    name: '星星人',
+    preview: '⭐',
+    tiles: [
+      { icon: '⭐', bg: '#FEF9C3', border: '#EAB308' }
     ]
   },
   {
@@ -110,8 +134,8 @@ export const BRICK_THEMES : BrickTheme[] = [
   },
   {
     id: 'qstyle',
-    name: 'Q版萌趣',
-    preview: '🐣',
+    name: '精选混搭',
+    preview: '🧁',
     tiles: [
       { icon: '🐣', bg: '#FEF9C3', border: '#FACC15' },
       { icon: '🦭', bg: '#E0F2FE', border: '#38BDF8' },

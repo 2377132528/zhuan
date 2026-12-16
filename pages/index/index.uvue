@@ -354,9 +354,9 @@
                     @click="onTapCatalogBrick(bk)"
                   >
                     <image
-                      v-if="isBrickUnlocked(bk.id) && bk.id.startsWith('m')"
+                      v-if="isBrickUnlocked(bk.id) && (bk.id.startsWith('c') || bk.id.startsWith('j') || bk.id.startsWith('s') || bk.id.startsWith('k') || bk.id.startsWith('m'))"
                       class="cat-brick-img"
-                      :src="'/static/mahjong/' + bk.id + '.png'"
+                      :src="bk.id.startsWith('m') ? '/static/mahjong/' + bk.id + '.png' : '/static/cute/' + bk.id + '.png'"
                       mode="aspectFit"
                     ></image>
                     <text v-else class="cat-brick-emoji">{{ isBrickUnlocked(bk.id) ? bk.icon : '🔒' }}</text>
@@ -379,9 +379,9 @@
                     :style="{ backgroundColor: slotItem.brick.bg, borderBottomColor: slotItem.brick.id.startsWith('m') ? '#15803D' : slotItem.brick.border }"
                   >
                     <image
-                      v-if="slotItem.brick.id.startsWith('m')"
+                      v-if="slotItem.brick.id.startsWith('c') || slotItem.brick.id.startsWith('j') || slotItem.brick.id.startsWith('s') || slotItem.brick.id.startsWith('k') || slotItem.brick.id.startsWith('m')"
                       class="slot-tile-img"
-                      :src="'/static/mahjong/' + slotItem.brick.id + '.png'"
+                      :src="slotItem.brick.id.startsWith('m') ? '/static/mahjong/' + slotItem.brick.id + '.png' : '/static/cute/' + slotItem.brick.id + '.png'"
                       mode="aspectFit"
                     ></image>
                     <text v-else class="slot-tile-emoji">{{ slotItem.brick.icon }}</text>
@@ -594,6 +594,24 @@
           <text class="setting-row-text">{{ soundMuted ? '🔇 打击音效：已关闭（点击开启）' : '🔊 打击音效：已开启（点击静音）' }}</text>
         </view>
 
+        <view class="setting-toggle-pair">
+          <view
+            class="setting-half-btn"
+            :class="screenShakeEnabled ? 'setting-half-on' : ''"
+            @click="onToggleScreenShake"
+          >
+            <text class="setting-half-text">{{ screenShakeEnabled ? '📺 晃屏：开启' : '📺 晃屏：关闭' }}</text>
+          </view>
+          <view class="setting-half-gap"></view>
+          <view
+            class="setting-half-btn"
+            :class="vibrateEnabled ? 'setting-half-on' : ''"
+            @click="onToggleVibrate"
+          >
+            <text class="setting-half-text">{{ vibrateEnabled ? '📳 震动：开启' : '📳 震动：关闭' }}</text>
+          </view>
+        </view>
+
         <view class="setting-row-btn setting-row-warn" @click="onClearCacheAndReset">
           <text class="setting-row-text-warn">🧹 刷新缓存 / 重置为新玩家账号</text>
         </view>
@@ -633,7 +651,16 @@ import {
   clearGameProgress,
   getTotalEliminatedBricks
 } from '../../utils/cloud-service.uts'
-import { isSoundMuted, toggleSoundMute, playSfx } from '../../utils/sound.uts'
+import {
+  isSoundMuted,
+  toggleSoundMute,
+  isScreenShakeEnabled,
+  toggleScreenShake,
+  isVibrateEnabled,
+  toggleVibrate,
+  triggerHapticFeedback,
+  playSfx
+} from '../../utils/sound.uts'
 import {
   getUserNickname,
   setUserNickname,
@@ -806,6 +833,8 @@ const totalBricks = ref<number>(getTotalEliminatedBricks())
 const themes = ref<BrickTheme[]>(BRICK_THEMES)
 const selectedThemeId = ref<string>(getSavedThemeId())
 const soundMuted = ref<boolean>(isSoundMuted())
+const screenShakeEnabled = ref<boolean>(isScreenShakeEnabled())
+const vibrateEnabled = ref<boolean>(isVibrateEnabled())
 const playerNickname = ref<string>(getDisplayNickname())
 const nicknameDraft = ref<string>(getUserNickname())
 const partnerDraft = ref<string>(getPartnerName())
@@ -1032,6 +1061,19 @@ function onToggleSound() : void {
   soundMuted.value = toggleSoundMute()
   if (!soundMuted.value) {
     playSfx('tap')
+  }
+}
+
+function onToggleScreenShake() : void {
+  screenShakeEnabled.value = toggleScreenShake()
+  playSfx('tap')
+}
+
+function onToggleVibrate() : void {
+  vibrateEnabled.value = toggleVibrate()
+  playSfx('tap')
+  if (vibrateEnabled.value) {
+    triggerHapticFeedback()
   }
 }
 
@@ -1338,6 +1380,8 @@ initWindowMetrics()
 onShow(() => {
   selectedThemeId.value = getSavedThemeId()
   soundMuted.value = isSoundMuted()
+  screenShakeEnabled.value = isScreenShakeEnabled()
+  vibrateEnabled.value = isVibrateEnabled()
   nicknameDraft.value = getUserNickname()
   playerNickname.value = getDisplayNickname()
   penaltyRemainMin.value = getPenaltyRemainMinutes()
@@ -2579,6 +2623,39 @@ onShow(() => {
 
 .setting-row-text {
   font-size: 13px;
+  font-weight: bold;
+  color: #1A1A1A;
+}
+
+.setting-toggle-pair {
+  width: 100%;
+  flex-direction: row;
+  margin-bottom: 12px;
+}
+
+.setting-half-btn {
+  flex: 1;
+  background-color: #F1F5F9;
+  border-radius: 12px;
+  padding-top: 9px;
+  padding-bottom: 9px;
+  align-items: center;
+  border-width: 2px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.setting-half-on {
+  background-color: #DCFCE7;
+  border-color: #15803D;
+}
+
+.setting-half-gap {
+  width: 8px;
+}
+
+.setting-half-text {
+  font-size: 12px;
   font-weight: bold;
   color: #1A1A1A;
 }

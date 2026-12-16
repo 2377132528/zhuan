@@ -15,8 +15,8 @@
         "appid" : "wx375232d547de5ddb",
         "setting" : {
             "urlCheck" : false,
-            "es6" : true,
-            "minified" : true
+            "es6" : false,
+            "minified" : false
         },
         "usingComponents" : true
     },
