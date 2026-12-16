@@ -5,10 +5,12 @@
 const MUTE_STORAGE_KEY = 'zhoubao_sound_muted_v1'
 const SHAKE_STORAGE_KEY = 'zhoubao_screen_shake_v1'
 const VIBRATE_STORAGE_KEY = 'zhoubao_vibrate_v1'
+const COUNTDOWN_STORAGE_KEY = 'zhoubao_countdown_v1'
 
 let isMutedCache : boolean = false
 let isShakeEnabledCache : boolean = false
 let isVibrateEnabledCache : boolean = false
+let isCountdownEnabledCache : boolean = false
 let initialized : boolean = false
 const audioPool = new Map<string, InnerAudioContext>()
 const lastPlayTime = new Map<string, number>()
@@ -29,10 +31,15 @@ function ensureInit() : void {
     if (typeof vibVal == 'boolean') {
       isVibrateEnabledCache = vibVal as boolean
     }
+    const cdVal = uni.getStorageSync(COUNTDOWN_STORAGE_KEY)
+    if (typeof cdVal == 'boolean') {
+      isCountdownEnabledCache = cdVal as boolean
+    }
   } catch (e) {
     isMutedCache = false
     isShakeEnabledCache = false
     isVibrateEnabledCache = false
+    isCountdownEnabledCache = false
   }
 }
 
@@ -91,6 +98,25 @@ export function toggleVibrate() : boolean {
     // ignore
   }
   return isVibrateEnabledCache
+}
+
+export function isCountdownEnabled() : boolean {
+  ensureInit()
+  return isCountdownEnabledCache
+}
+
+export function toggleCountdownEnabled() : boolean {
+  ensureInit()
+  isCountdownEnabledCache = !isCountdownEnabledCache
+  try {
+    uni.setStorage({
+      key: COUNTDOWN_STORAGE_KEY,
+      data: isCountdownEnabledCache
+    })
+  } catch (e) {
+    // ignore
+  }
+  return isCountdownEnabledCache
 }
 
 export function triggerHapticFeedback() : void {

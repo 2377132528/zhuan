@@ -1,73 +1,97 @@
 <template>
-  <view class="game-page" :style="{ backgroundColor: activeWallpaper.pageBg }">
+  <view class="game-page" :class="zenMode ? 'game-page-zen' : ''" :style="{ backgroundColor: activeWallpaper.pageBg }">
     <view class="status-bar" :style="{ height: statusBarHeight + 'px' }"></view>
 
-    <!-- 顶部栏：避开右侧微信胶囊按钮 -->
-    <view class="top-bar">
-      <view class="nav-btn-cartoon" @click="goBack">
-        <text class="nav-btn-text">{{ isPkMode ? '← 退出PK' : '← 返回' }}</text>
-      </view>
-      <view class="title-pill-cartoon">
-        <text class="level-title">{{ levelConfig.title }}</text>
-        <text class="next-deed-mini">{{ isPkMode ? ('房间号：' + pkRoomCode) : ('目标：' + nextDeedPreview) }}</text>
-      </view>
-      <view class="capsule-safe-spacer"></view>
-    </view>
+    <!-- 沉浸模式护眼暗角聚光幕布 + 极光光波转场 -->
+    <view v-if="zenMode" class="zen-vignette"></view>
+    <view
+      v-if="zenWaveDir.length > 0"
+      class="zen-aurora-ring"
+      :class="zenWaveDir == 'in' ? 'zen-ring-expand' : 'zen-ring-shrink'"
+    ></view>
 
-    <!-- HUD 信息条 + 工具按钮 -->
-    <view class="hud-row">
-      <view class="hud-pill-cartoon">
-        <text class="hud-text">🧱 {{ remainingCount }}</text>
+    <!-- 沉浸模式极简顶部浮标（仅保留余砖 + 一键退出沉浸） -->
+    <view v-if="zenMode" class="zen-float-bar">
+      <view class="zen-mini-chip">
+        <text class="zen-mini-text">🧱 {{ remainingCount }}</text>
       </view>
-      <view class="hud-pill-cartoon">
-        <text class="hud-text">👣 {{ steps }}</text>
-      </view>
-      <view class="hud-pill-cartoon" :class="isTimeUrgent ? 'hud-pill-urgent' : ''">
-        <text class="hud-text" :class="isTimeUrgent ? 'hud-text-urgent' : ''">{{ timerDisplayText }}</text>
-      </view>
-      <view class="tool-btn-cartoon" @click="onToggleMute">
-        <text class="tool-btn-text">{{ soundMuted ? '🔇' : '🔊' }}</text>
-      </view>
-      <view class="tool-btn-cartoon" @click="confirmRestart">
-        <text class="tool-btn-text">🔄</text>
+      <view class="zen-exit-btn" @click="toggleZenMode">
+        <text class="zen-exit-text">✨ 退出沉浸</text>
       </view>
     </view>
 
-    <!-- ⚔️ PK 模式顶部双人实时完成进度条 -->
-    <view v-if="isPkMode" class="pk-progress-card">
-      <view class="pk-side">
-        <view class="pk-name-row">
-          <text class="pk-side-name">我</text>
-          <text class="pk-pct-me">{{ myPkProgress }}%</text>
+    <!-- 顶部常规信息区（开启沉浸时向上滑出并优雅收起） -->
+    <view class="top-chrome-wrap" :class="zenMode ? 'top-chrome-zen-hide' : ''">
+      <!-- 顶部栏：避开右侧微信胶囊按钮 -->
+      <view class="top-bar">
+        <view class="nav-btn-cartoon" @click="goBack">
+          <text class="nav-btn-text">{{ isPkMode ? '← 退出PK' : '← 返回' }}</text>
         </view>
-        <view class="pk-bar-bg">
-          <view class="pk-bar-me" :style="{ width: myPkProgress + '%' }"></view>
+        <view class="title-pill-cartoon">
+          <text class="level-title">{{ levelConfig.title }}</text>
+          <text class="next-deed-mini">{{ isPkMode ? ('房间号：' + pkRoomCode) : ('目标：' + nextDeedPreview) }}</text>
         </view>
+        <view class="capsule-safe-spacer"></view>
       </view>
-      <view class="pk-vs-mini">
-        <text class="pk-vs-mini-text">VS</text>
-      </view>
-      <view class="pk-side">
-        <view class="pk-name-row">
-          <text class="pk-side-name">{{ pkOpponentName }}</text>
-          <text class="pk-pct-opp">{{ oppPkProgress }}%</text>
-        </view>
-        <view class="pk-bar-bg">
-          <view class="pk-bar-opp" :style="{ width: oppPkProgress + '%' }"></view>
-        </view>
-      </view>
-    </view>
 
-    <!-- 连消 / 提示动态提示条 -->
-    <view class="banner-slot">
-      <view v-if="comboBanner.length > 0" class="combo-pill-cartoon">
-        <text class="combo-text">{{ comboBanner }}</text>
+      <!-- HUD 信息条 + 工具按钮（含一键沉浸模式） -->
+      <view class="hud-row">
+        <view class="hud-pill-cartoon">
+          <text class="hud-text">🧱 {{ remainingCount }}</text>
+        </view>
+        <view class="hud-pill-cartoon">
+          <text class="hud-text">👣 {{ steps }}</text>
+        </view>
+        <view class="hud-pill-cartoon" :class="isTimeUrgent ? 'hud-pill-urgent' : ''">
+          <text class="hud-text" :class="isTimeUrgent ? 'hud-text-urgent' : ''">{{ timerDisplayText }}</text>
+        </view>
+        <view class="tool-btn-cartoon" @click="onToggleMute">
+          <text class="tool-btn-text">{{ soundMuted ? '🔇' : '🔊' }}</text>
+        </view>
+        <view class="tool-btn-cartoon" @click="confirmRestart">
+          <text class="tool-btn-text">🔄</text>
+        </view>
+        <view class="tool-btn-cartoon tool-btn-zen" @click="toggleZenMode">
+          <text class="tool-btn-text">🧘</text>
+        </view>
       </view>
-      <view v-else-if="hintBanner.length > 0" class="hint-pill-cartoon">
-        <text class="hint-text">💡 {{ hintBanner }}</text>
+
+      <!-- ⚔️ PK 模式顶部双人实时完成进度条 -->
+      <view v-if="isPkMode" class="pk-progress-card">
+        <view class="pk-side">
+          <view class="pk-name-row">
+            <text class="pk-side-name">我</text>
+            <text class="pk-pct-me">{{ myPkProgress }}%</text>
+          </view>
+          <view class="pk-bar-bg">
+            <view class="pk-bar-me" :style="{ width: myPkProgress + '%' }"></view>
+          </view>
+        </view>
+        <view class="pk-vs-mini">
+          <text class="pk-vs-mini-text">VS</text>
+        </view>
+        <view class="pk-side">
+          <view class="pk-name-row">
+            <text class="pk-side-name">{{ pkOpponentName }}</text>
+            <text class="pk-pct-opp">{{ oppPkProgress }}%</text>
+          </view>
+          <view class="pk-bar-bg">
+            <view class="pk-bar-opp" :style="{ width: oppPkProgress + '%' }"></view>
+          </view>
+        </view>
       </view>
-      <view v-else class="sub-tip-pill">
-        <text class="sub-tip">{{ levelConfig.subtitle }}</text>
+
+      <!-- 连消 / 提示动态提示条 -->
+      <view class="banner-slot">
+        <view v-if="comboBanner.length > 0" class="combo-pill-cartoon">
+          <text class="combo-text">{{ comboBanner }}</text>
+        </view>
+        <view v-else-if="hintBanner.length > 0" class="hint-pill-cartoon">
+          <text class="hint-text">💡 {{ hintBanner }}</text>
+        </view>
+        <view v-else class="sub-tip-pill">
+          <text class="sub-tip">{{ levelConfig.subtitle }}</text>
+        </view>
       </view>
     </view>
 
@@ -75,7 +99,7 @@
     <view class="board-outer">
       <view
         class="board-frame-cartoon"
-        :class="isShaking ? 'board-shaking' : ''"
+        :class="[isShaking ? 'board-shaking' : '', zenMode ? 'board-frame-zen' : '']"
         :style="{
           backgroundColor: activeWallpaper.boardFrameBg
         }"
@@ -263,8 +287,8 @@
       </view>
     </view>
 
-    <!-- 底部 3D 卡通道具栏（PK 模式限用 2 次不可夸夸；普通模式用完夸夸免费领） -->
-    <view class="props-bar">
+    <!-- 底部 3D 卡通道具栏（开启沉浸时向下优雅隐藏） -->
+    <view class="props-bar" :class="zenMode ? 'props-bar-zen-hide' : ''">
       <view class="prop-btn-3d prop-blue" :class="(isPkMode && propsInv.undo <= 0) ? 'prop-disabled' : ''" @click="onPropTap('undo')">
         <view class="prop-tag-inner" :class="propsInv.undo > 0 ? 'prop-tag-has' : (isPkMode ? 'prop-tag-empty' : 'prop-tag-praise')">
           <text class="prop-tag-text">{{ getPropBadgeText(propsInv.undo) }}</text>
@@ -457,6 +481,92 @@
         </view>
       </view>
     </view>
+
+    <!-- 🏆 破纪录专属「荣耀福利礼盒」弹窗（高清砖块皮肤解锁 + 一键装备 + 9格壁纸碎片进度条） -->
+    <view v-if="showRecordRewardModal && recordReward != null" class="modal-mask reward-mask">
+      <view class="reward-sunburst"></view>
+      <view class="reward-hero-modal">
+        <view class="reward-top-ribbon">
+          <text class="reward-top-ribbon-text">🏆 破纪录福利 · 第 {{ recordReward.newRecordFloor }} 层</text>
+        </view>
+
+        <text class="reward-hero-sub">太厉害啦！解锁专属限定福利，继续冲刺新高度 ✨</text>
+
+        <!-- 福利卡 1：限定砖块皮肤 + 一键换上 -->
+        <view v-if="recordReward.unlockedBrick != null" class="reward-brick-card">
+          <view class="reward-brick-preview-wrap">
+            <view
+              class="reward-brick-3d"
+              :style="{
+                backgroundColor: recordReward.unlockedBrick.bg,
+                borderColor: recordReward.unlockedBrick.border
+              }"
+            >
+              <image
+                v-if="getBrickImagePath(recordReward.unlockedBrick.id).length > 0"
+                class="reward-brick-img"
+                :src="getBrickImagePath(recordReward.unlockedBrick.id)"
+                mode="aspectFit"
+              />
+              <text v-else class="reward-brick-emoji">{{ recordReward.unlockedBrick.icon }}</text>
+            </view>
+            <view class="reward-new-tag">
+              <text class="reward-new-tag-text">NEW</text>
+            </view>
+          </view>
+
+          <view class="reward-brick-info">
+            <text class="reward-brick-kicker">🎨 解锁限定砖块皮肤</text>
+            <text class="reward-brick-name">{{ recordReward.unlockedBrick.name }}</text>
+            <view
+              class="reward-equip-btn"
+              :class="rewardBrickEquipped ? 'reward-equip-btn-done' : ''"
+              @click="onEquipRewardBrick"
+            >
+              <text class="reward-equip-btn-text" :class="rewardBrickEquipped ? 'reward-equip-text-done' : ''">
+                {{ rewardBrickEquipped ? '✅ 已换上棋盘' : '✨ 一键换上' }}
+              </text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 福利卡 2：棋盘背景壁纸碎片 +1 + 9 格可视化拼图进度条 -->
+        <view class="reward-frag-card">
+          <view class="reward-frag-header">
+            <text class="reward-frag-title">🧩 棋盘背景壁纸碎片</text>
+            <view class="reward-plus-pill">
+              <text class="reward-plus-text">+1 片</text>
+            </view>
+          </view>
+
+          <view class="reward-frag-slots">
+            <view
+              v-for="idx in 9"
+              :key="idx"
+              class="reward-frag-cell"
+              :class="idx <= Math.min(9, recordReward.totalFragments) ? (idx == Math.min(9, recordReward.totalFragments) ? 'reward-frag-cell-newest' : 'reward-frag-cell-lit') : ''"
+            >
+              <text class="reward-frag-cell-text">
+                {{ idx <= Math.min(9, recordReward.totalFragments) ? (idx == Math.min(9, recordReward.totalFragments) ? '✨' : '🧩') : '?' }}
+              </text>
+            </view>
+          </view>
+
+          <text
+            class="reward-frag-tip"
+            :class="recordReward.totalFragments >= 9 ? 'reward-frag-tip-ready' : ''"
+          >
+            {{ recordReward.totalFragments >= 9
+              ? `🎉 已集齐 ${recordReward.totalFragments} 片！去首页「壁纸馆」即可兑换整张绝版壁纸！`
+              : `当前进度 ${recordReward.totalFragments}/9 · 再破 ${9 - recordReward.totalFragments} 层纪录即可兑换绝版棋盘壁纸 🔥` }}
+          </text>
+        </view>
+
+        <view class="reward-claim-btn" @click="onClaimRewardContinue">
+          <text class="reward-claim-btn-text">🎉 开心收下，领取房产证</text>
+        </view>
+      </view>
+    </view>
   </view>
 </template>
 
@@ -492,7 +602,8 @@ import {
   getActiveBoardBricks,
   getBrickImagePath,
   getWallpaperById,
-  claimNewRecordReward
+  claimNewRecordReward,
+  replaceBrickSlot
 } from '../../utils/collection.uts'
 import {
   DEFAULT_VICTORY_MESSAGES,
@@ -523,6 +634,7 @@ import {
   isSoundMuted,
   toggleSoundMute,
   isScreenShakeEnabled,
+  isCountdownEnabled,
   triggerHapticFeedback,
   playSfx
 } from '../../utils/sound.uts'
@@ -691,8 +803,13 @@ const pendingPropKey = ref<string>('')
 const praiseInput = ref<string>('')
 const praiseError = ref<string>('')
 
-// 通关红本房产证弹窗 & 破纪录奖励
+// 通关红本房产证弹窗 & 破纪录荣耀福利礼盒弹窗 & 沉浸式清屏模式
 const showVictoryModal = ref<boolean>(false)
+const showRecordRewardModal = ref<boolean>(false)
+const rewardBrickEquipped = ref<boolean>(false)
+const zenMode = ref<boolean>(false)
+const zenWaveDir = ref<string>('')
+let zenWaveTimerId : number = 0
 const victoryMessagesPool = ref<string[]>(DEFAULT_VICTORY_MESSAGES)
 const victoryLoveNote = ref<string>(DEFAULT_VICTORY_MESSAGES[0])
 const earnedDeed = ref<PropertyDeed>(getPropertyDeedForLevel(1))
@@ -746,7 +863,7 @@ const myPkProgress = computed<number>(() : number => {
 })
 const timeText = computed<string>(() : string => formatDuration(elapsedSec.value))
 const remainTimeSec = computed<number>(() : number => {
-  if (levelConfig.value.timeLimitSec <= 0) {
+  if (!isCountdownEnabled() || levelConfig.value.timeLimitSec <= 0) {
     return -1
   }
   return Math.max(0, levelConfig.value.timeLimitSec + extraTimeSec.value - elapsedSec.value)
@@ -1534,7 +1651,7 @@ function startTimer(initialSec : number) : void {
   timerId = setInterval(() => {
     if (!isCleared.value && !showPraiseModal.value && !showLoadingOverlay.value && !showTimeoutModal.value) {
       elapsedSec.value += 1
-      if (levelConfig.value.timeLimitSec > 0) {
+      if (isCountdownEnabled() && levelConfig.value.timeLimitSec > 0) {
         const leftSec = levelConfig.value.timeLimitSec + extraTimeSec.value - elapsedSec.value
         if (leftSec <= 0) {
           showTimeoutModal.value = true
@@ -1776,16 +1893,59 @@ async function handleVictory() : Promise<void> {
 
   // 破纪录层数时自动解锁 1 个新砖块样式 + 1 个壁纸碎片
   recordReward.value = claimNewRecordReward(deed.level)
+  rewardBrickEquipped.value = false
   collectionState.value = loadCollectionState()
 
   const pool = victoryMessagesPool.value.length > 0 ? victoryMessagesPool.value : DEFAULT_VICTORY_MESSAGES
   const pickIdx = Math.floor(Math.random() * pool.length)
   victoryLoveNote.value = pool[pickIdx]
+  if (recordReward.value != null && recordReward.value!.isNewRecord) {
+    showRecordRewardModal.value = true
+  } else {
+    showVictoryModal.value = true
+  }
+}
+
+function onEquipRewardBrick() : void {
+  if (rewardBrickEquipped.value) return
+  const rr = recordReward.value
+  if (rr == null || rr.unlockedBrick == null) return
+  playSfx('prop')
+  replaceBrickSlot(0, rr.unlockedBrick.id)
+  collectionState.value = loadCollectionState()
+  rewardBrickEquipped.value = true
+  uni.showToast({
+    title: `已换上【${rr.unlockedBrick.name}】，下关直接用！`,
+    icon: 'none'
+  })
+}
+
+function onClaimRewardContinue() : void {
+  playSfx('prop')
+  showRecordRewardModal.value = false
   showVictoryModal.value = true
 }
 
+function toggleZenMode() : void {
+  zenMode.value = !zenMode.value
+  zenWaveDir.value = zenMode.value ? 'in' : 'out'
+  playSfx('prop')
+  triggerHapticFeedback()
+  if (zenWaveTimerId > 0) {
+    clearTimeout(zenWaveTimerId)
+  }
+  zenWaveTimerId = setTimeout(() => {
+    zenWaveDir.value = ''
+    zenWaveTimerId = 0
+  }, 560)
+  // 过渡动画结束后重新校准棋盘触控矩形，保证沉浸态滑砖 100% 精准
+  setTimeout(() => {
+    measureBoardRect()
+  }, 360)
+}
+
 function onBoardTouchStart(e : TouchEvent) : void {
-  if (isCleared.value || snapRow.value >= 0 || showPraiseModal.value || showVictoryModal.value || showLoadingOverlay.value || showTimeoutModal.value || showPkResultModal.value || showPkAbortedModal.value) {
+  if (isCleared.value || snapRow.value >= 0 || showPraiseModal.value || showVictoryModal.value || showRecordRewardModal.value || showLoadingOverlay.value || showTimeoutModal.value || showPkResultModal.value || showPkAbortedModal.value) {
     return
   }
   if (e.touches.length == 0) {
@@ -3533,5 +3693,447 @@ onUnload(() => {
   color: #1A1A1A;
   font-size: 13px;
   font-weight: bold;
+}
+
+/* 🏆 破纪录荣耀福利礼盒弹窗（兼容全机型，纯 GPU 旋转光晕） */
+.reward-mask {
+  background-color: rgba(15, 23, 42, 0.78);
+  overflow: hidden;
+}
+
+.reward-sunburst {
+  position: absolute;
+  width: 520px;
+  height: 520px;
+  border-radius: 260px;
+  background-image: repeating-conic-gradient(
+    from 0deg,
+    rgba(253, 224, 71, 0.16) 0deg 15deg,
+    rgba(251, 146, 60, 0.04) 15deg 30deg
+  );
+  animation: rewardSunSpin 16s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes rewardSunSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.reward-hero-modal {
+  width: 90%;
+  max-width: 356px;
+  background-color: #FFFFFF;
+  border-radius: 22px;
+  padding-top: 30px;
+  padding-bottom: 18px;
+  padding-left: 16px;
+  padding-right: 16px;
+  border-width: 2.5px;
+  border-bottom-width: 6px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  align-items: center;
+  position: relative;
+  box-sizing: border-box;
+}
+
+.reward-top-ribbon {
+  position: absolute;
+  top: -19px;
+  background-color: #EF4444;
+  border-radius: 19px;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  padding-left: 18px;
+  padding-right: 18px;
+  border-width: 2.5px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.reward-top-ribbon-text {
+  color: #FEF08A;
+  font-size: 14px;
+  font-weight: bold;
+}
+
+.reward-hero-sub {
+  color: #64748B;
+  font-size: 12px;
+  font-weight: bold;
+  text-align: center;
+  margin-bottom: 14px;
+}
+
+.reward-brick-card {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  background-color: #FFF7ED;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  box-sizing: border-box;
+}
+
+.reward-brick-preview-wrap {
+  position: relative;
+  margin-right: 14px;
+}
+
+.reward-brick-3d {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  align-items: center;
+  justify-content: center;
+  animation: rewardBrickPulse 1.4s ease-in-out infinite;
+}
+
+@keyframes rewardBrickPulse {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+  100% { transform: scale(1); }
+}
+
+.reward-brick-img {
+  width: 50px;
+  height: 50px;
+}
+
+.reward-brick-emoji {
+  font-size: 32px;
+}
+
+.reward-new-tag {
+  position: absolute;
+  top: -7px;
+  left: -6px;
+  background-color: #EF4444;
+  border-radius: 9px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 6px;
+  padding-right: 6px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.reward-new-tag-text {
+  color: #FEF08A;
+  font-size: 9px;
+  font-weight: bold;
+}
+
+.reward-brick-info {
+  flex: 1;
+  align-items: flex-start;
+}
+
+.reward-brick-kicker {
+  color: #D97706;
+  font-size: 11px;
+  font-weight: bold;
+  margin-bottom: 3px;
+}
+
+.reward-brick-name {
+  color: #1A1A1A;
+  font-size: 15px;
+  font-weight: bold;
+  margin-bottom: 8px;
+}
+
+.reward-equip-btn {
+  background-color: #FDE047;
+  border-radius: 10px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-width: 1.8px;
+  border-bottom-width: 3px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.reward-equip-btn-done {
+  background-color: #10B981;
+}
+
+.reward-equip-btn-text {
+  color: #1A1A1A;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.reward-equip-text-done {
+  color: #FFFFFF;
+}
+
+.reward-frag-card {
+  width: 100%;
+  background-color: #EEF2FF;
+  border-radius: 16px;
+  padding: 12px;
+  margin-bottom: 14px;
+  border-width: 2px;
+  border-bottom-width: 4px;
+  border-style: solid;
+  border-color: #1A1A1A;
+  box-sizing: border-box;
+}
+
+.reward-frag-header {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.reward-frag-title {
+  color: #312E81;
+  font-size: 13px;
+  font-weight: bold;
+}
+
+.reward-plus-pill {
+  background-color: #FF2E63;
+  border-radius: 11px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-left: 10px;
+  padding-right: 10px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.reward-plus-text {
+  color: #FFFFFF;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.reward-frag-slots {
+  width: 100%;
+  flex-direction: row;
+  justify-content: space-between;
+  margin-bottom: 9px;
+}
+
+.reward-frag-cell {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background-color: #E2E8F0;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: #94A3B8;
+  align-items: center;
+  justify-content: center;
+}
+
+.reward-frag-cell-lit {
+  background-color: #FDE047;
+  border-color: #1A1A1A;
+}
+
+.reward-frag-cell-newest {
+  background-color: #FDE047;
+  border-width: 2px;
+  border-color: #FF2E63;
+  animation: rewardBrickPulse 1s ease-in-out infinite;
+}
+
+.reward-frag-cell-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #64748B;
+}
+
+.reward-frag-tip {
+  color: #4338CA;
+  font-size: 11px;
+  font-weight: bold;
+  text-align: center;
+  line-height: 16px;
+}
+
+.reward-frag-tip-ready {
+  color: #047857;
+}
+
+.reward-claim-btn {
+  width: 100%;
+  background-color: #EF4444;
+  border-radius: 14px;
+  padding-top: 12px;
+  padding-bottom: 12px;
+  align-items: center;
+  border-width: 2px;
+  border-bottom-width: 5px;
+  border-style: solid;
+  border-color: #1A1A1A;
+}
+
+.reward-claim-btn-text {
+  color: #FEF08A;
+  font-size: 14.5px;
+  font-weight: bold;
+}
+
+/* 🧘 一键清屏沉浸式消消模式（Zen Mode）炫酷极光转场与零干扰布局 */
+.game-page-zen {
+  position: relative;
+}
+
+.zen-vignette {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: rgba(15, 23, 42, 0.34);
+  pointer-events: none;
+  z-index: 5;
+}
+
+.zen-aurora-ring {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 680px;
+  height: 680px;
+  margin-left: -340px;
+  margin-top: -340px;
+  border-radius: 340px;
+  border-width: 6px;
+  border-style: solid;
+  border-color: #FDE047;
+  pointer-events: none;
+  z-index: 60;
+}
+
+.zen-ring-expand {
+  border-color: #FDE047;
+  animation: zenExpandAnim 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.zen-ring-shrink {
+  border-color: #38BDF8;
+  animation: zenShrinkAnim 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes zenExpandAnim {
+  0% { transform: scale(0.08); opacity: 0.92; }
+  70% { opacity: 0.65; }
+  100% { transform: scale(1.15); opacity: 0; }
+}
+
+@keyframes zenShrinkAnim {
+  0% { transform: scale(1.15); opacity: 0.85; }
+  100% { transform: scale(0.08); opacity: 0; }
+}
+
+.zen-float-bar {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  padding-left: 12px;
+  padding-right: 12px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  z-index: 30;
+  position: relative;
+}
+
+.zen-mini-chip {
+  background-color: rgba(15, 23, 42, 0.56);
+  border-radius: 15px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: rgba(255, 255, 255, 0.28);
+  margin-right: 10px;
+}
+
+.zen-mini-text {
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.zen-exit-btn {
+  background-color: rgba(15, 23, 42, 0.68);
+  border-radius: 15px;
+  padding-top: 5px;
+  padding-bottom: 5px;
+  padding-left: 14px;
+  padding-right: 14px;
+  border-width: 1.5px;
+  border-style: solid;
+  border-color: rgba(253, 224, 71, 0.8);
+}
+
+.zen-exit-text {
+  color: #FEF08A;
+  font-size: 12px;
+  font-weight: bold;
+}
+
+.tool-btn-zen {
+  background-color: #F3E8FF;
+}
+
+.top-chrome-wrap {
+  width: 100%;
+  transition-property: transform, opacity, max-height;
+  transition-duration: 320ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  max-height: 220px;
+  opacity: 1;
+}
+
+.top-chrome-zen-hide {
+  transform: translate3d(0px, -90px, 0px);
+  opacity: 0;
+  max-height: 0px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.board-frame-zen {
+  z-index: 20;
+  position: relative;
+  transform: scale(1.03);
+  transition-property: transform;
+  transition-duration: 320ms;
+}
+
+.props-bar-zen-hide {
+  transform: translate3d(0px, 100px, 0px);
+  opacity: 0;
+  max-height: 0px;
+  padding-top: 0px;
+  padding-bottom: 0px;
+  overflow: hidden;
+  pointer-events: none;
+  transition-property: transform, opacity, max-height;
+  transition-duration: 320ms;
 }
 </style>

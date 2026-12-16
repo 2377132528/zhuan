@@ -83,10 +83,17 @@
       </view>
     </view>
 
-    <!-- 中央 3D 菱形等轴测全国省份楼盘天际线（1:1 复刻官方前低后高金字塔排布） -->
-    <view class="city-viewport">
+    <!-- 中央 3D 菱形等轴测全国省份楼盘天际线（支持单指拖动 + 双指缩放 + 拖动自动取消查看态） -->
+    <view
+      class="city-viewport"
+      @touchstart="onCityTouchStart"
+      @touchmove.stop.prevent="onCityTouchMove"
+      @touchend="onCityTouchEnd"
+      @touchcancel="onCityTouchEnd"
+    >
       <view
         class="city-canvas"
+        :class="isManualGesture ? 'city-canvas-dragging' : ''"
         :style="{ transform: cityCameraTransform }"
       >
         <!-- 底层菱形街道与草坪广场 -->
@@ -612,6 +619,10 @@
           </view>
         </view>
 
+        <view class="setting-row-btn" @click="onToggleCountdown">
+          <text class="setting-row-text">{{ countdownEnabled ? '⏳ 关卡倒计时：已开启（限时挑战）' : '⏳ 关卡倒计时：已关闭（轻松不限时）' }}</text>
+        </view>
+
         <view class="setting-row-btn setting-row-warn" @click="onClearCacheAndReset">
           <text class="setting-row-text-warn">🧹 刷新缓存 / 重置为新玩家账号</text>
         </view>
@@ -658,6 +669,8 @@ import {
   toggleScreenShake,
   isVibrateEnabled,
   toggleVibrate,
+  isCountdownEnabled,
+  toggleCountdownEnabled,
   triggerHapticFeedback,
   playSfx
 } from '../../utils/sound.uts'
@@ -835,6 +848,7 @@ const selectedThemeId = ref<string>(getSavedThemeId())
 const soundMuted = ref<boolean>(isSoundMuted())
 const screenShakeEnabled = ref<boolean>(isScreenShakeEnabled())
 const vibrateEnabled = ref<boolean>(isVibrateEnabled())
+const countdownEnabled = ref<boolean>(isCountdownEnabled())
 const playerNickname = ref<string>(getDisplayNickname())
 const nicknameDraft = ref<string>(getUserNickname())
 const partnerDraft = ref<string>(getPartnerName())
@@ -905,11 +919,149 @@ const focusedBuilding = computed<ProvinceBuilding | null>(() : ProvinceBuilding 
   return null
 })
 
-// 相机缩放 + 精准居中任意菱形坐标大楼
+// 手动单指拖动 + 双指缩放相机状态
+const manualScale = ref<number>(1)
+const manualTx = ref<number>(0)
+const manualTy = ref<number>(0)
+const isManualGesture = ref<boolean>(false)
+let panActive = false
+let pinchActive = false
+let gestureMoved = false
+let lastGestureEndAt = 0
+let panStartX = 0
+let panStartY = 0
+let panBaseTx = 0
+let panBaseTy = 0
+let pinchStartDist = 0
+let pinchBaseScale = 1
+let pinchBaseTx = 0
+let pinchBaseTy = 0
+
+function clampManualCamera(tx : number, ty : number, sc : number) : number[] {
+  const s = Math.max(0.65, Math.min(2.4, sc))
+  const maxX = Math.round(180 * s + 110)
+  const maxY = Math.round(170 * s + 120)
+  const cx = Math.max(-maxX, Math.min(maxX, tx))
+  const cy = Math.max(-maxY, Math.min(maxY, ty))
+  return [cx, cy, s]
+}
+
+function exitFocusIntoManualCamera() : void {
+  const b = focusedBuilding.value
+  if (b != null) {
+    const fScale = 1.75
+    manualScale.value = fScale
+    manualTx.value = Math.round((180 - b.cx) * fScale)
+    manualTy.value = Math.round((175 - b.cy) * fScale)
+    focusedBuildingId.value = ''
+  }
+  if (ownerCardVisible.value) {
+    ownerCardVisible.value = false
+  }
+}
+
+function onCityTouchStart(e : TouchEvent) : void {
+  const touches = e.touches
+  if (touches == null || touches.length == 0) return
+  if (touches.length >= 2) {
+    exitFocusIntoManualCamera()
+    const dx = touches[1].clientX - touches[0].clientX
+    const dy = touches[1].clientY - touches[0].clientY
+    pinchStartDist = Math.max(12, Math.sqrt(dx * dx + dy * dy))
+    pinchBaseScale = manualScale.value
+    pinchBaseTx = manualTx.value
+    pinchBaseTy = manualTy.value
+    pinchActive = true
+    panActive = false
+    gestureMoved = true
+    isManualGesture.value = true
+    return
+  }
+  panActive = true
+  pinchActive = false
+  gestureMoved = false
+  panStartX = touches[0].clientX
+  panStartY = touches[0].clientY
+  if (focusedBuilding.value != null) {
+    const b = focusedBuilding.value!
+    panBaseTx = Math.round((180 - b.cx) * 1.75)
+    panBaseTy = Math.round((175 - b.cy) * 1.75)
+  } else {
+    panBaseTx = manualTx.value
+    panBaseTy = manualTy.value
+  }
+}
+
+function onCityTouchMove(e : TouchEvent) : void {
+  const touches = e.touches
+  if (touches == null || touches.length == 0) return
+  if (touches.length >= 2) {
+    if (!pinchActive) {
+      exitFocusIntoManualCamera()
+      const dx0 = touches[1].clientX - touches[0].clientX
+      const dy0 = touches[1].clientY - touches[0].clientY
+      pinchStartDist = Math.max(12, Math.sqrt(dx0 * dx0 + dy0 * dy0))
+      pinchBaseScale = manualScale.value
+      pinchBaseTx = manualTx.value
+      pinchBaseTy = manualTy.value
+      pinchActive = true
+      panActive = false
+      gestureMoved = true
+      isManualGesture.value = true
+      return
+    }
+    const dx = touches[1].clientX - touches[0].clientX
+    const dy = touches[1].clientY - touches[0].clientY
+    const dist = Math.max(12, Math.sqrt(dx * dx + dy * dy))
+    const nextScale = pinchBaseScale * (dist / pinchStartDist)
+    const ratio = Math.max(0.65, Math.min(2.4, nextScale)) / pinchBaseScale
+    const clamped = clampManualCamera(pinchBaseTx * ratio, pinchBaseTy * ratio, nextScale)
+    manualTx.value = Math.round(clamped[0])
+    manualTy.value = Math.round(clamped[1])
+    manualScale.value = clamped[2]
+    return
+  }
+  if (!panActive) return
+  const dx = touches[0].clientX - panStartX
+  const dy = touches[0].clientY - panStartY
+  if (!gestureMoved && Math.sqrt(dx * dx + dy * dy) > 8) {
+    gestureMoved = true
+    isManualGesture.value = true
+    exitFocusIntoManualCamera()
+  }
+  if (gestureMoved) {
+    const clamped = clampManualCamera(panBaseTx + dx, panBaseTy + dy, manualScale.value)
+    manualTx.value = Math.round(clamped[0])
+    manualTy.value = Math.round(clamped[1])
+  }
+}
+
+function onCityTouchEnd(e : TouchEvent) : void {
+  const touches = e.touches
+  if (touches != null && touches.length == 1 && pinchActive) {
+    pinchActive = false
+    panActive = true
+    gestureMoved = true
+    panStartX = touches[0].clientX
+    panStartY = touches[0].clientY
+    panBaseTx = manualTx.value
+    panBaseTy = manualTy.value
+    return
+  }
+  if (gestureMoved) {
+    lastGestureEndAt = Date.now()
+  }
+  panActive = false
+  pinchActive = false
+  gestureMoved = false
+  isManualGesture.value = false
+}
+
+// 相机缩放 + 精准居中任意菱形坐标大楼（支持手动平移与缩放）
 const cityCameraTransform = computed<string>(() : string => {
   const b = focusedBuilding.value
   if (b == null) {
-    return 'scale(1) translate3d(0px, 0px, 0px)'
+    return `translate3d(${manualTx.value}px, ${manualTy.value}px, 0px) scale(${manualScale.value.toFixed(3)})`
   }
   const tx = Math.round(180 - b.cx)
   const ty = Math.round(175 - b.cy)
@@ -923,6 +1075,7 @@ function getUnlockedAvatarCount(b : ProvinceBuilding) : number {
 }
 
 function onTapBuilding(b : ProvinceBuilding) : void {
+  if (Date.now() - lastGestureEndAt < 160) return
   playSfx('tap')
   if (focusedBuildingId.value == b.id) {
     ownerCardVisible.value = !ownerCardVisible.value
@@ -933,6 +1086,7 @@ function onTapBuilding(b : ProvinceBuilding) : void {
 }
 
 function onTapOwnerAvatar(b : ProvinceBuilding, slot : number) : void {
+  if (Date.now() - lastGestureEndAt < 160) return
   playSfx('prop')
   focusedBuildingId.value = b.id
   if (slot <= getUnlockedAvatarCount(b)) {
@@ -949,6 +1103,10 @@ function onTapResetCenter() : void {
   playSfx('tap')
   focusedBuildingId.value = ''
   ownerCardVisible.value = false
+  isManualGesture.value = false
+  manualScale.value = 1
+  manualTx.value = 0
+  manualTy.value = 0
 }
 
 function onTapWhereAmI() : void {
@@ -1075,6 +1233,11 @@ function onToggleVibrate() : void {
   if (vibrateEnabled.value) {
     triggerHapticFeedback()
   }
+}
+
+function onToggleCountdown() : void {
+  countdownEnabled.value = toggleCountdownEnabled()
+  playSfx('tap')
 }
 
 function saveSettingsAndClose() : void {
@@ -1382,6 +1545,7 @@ onShow(() => {
   soundMuted.value = isSoundMuted()
   screenShakeEnabled.value = isScreenShakeEnabled()
   vibrateEnabled.value = isVibrateEnabled()
+  countdownEnabled.value = isCountdownEnabled()
   nicknameDraft.value = getUserNickname()
   playerNickname.value = getDisplayNickname()
   penaltyRemainMin.value = getPenaltyRemainMinutes()
@@ -1763,6 +1927,7 @@ onShow(() => {
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  touch-action: none;
 }
 
 .city-canvas {
@@ -1773,6 +1938,10 @@ onShow(() => {
   transition-property: transform;
   transition-duration: 380ms;
   transition-timing-function: cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.city-canvas-dragging {
+  transition-duration: 0ms !important;
 }
 
 .iso-ground-diamond {
